@@ -52,6 +52,8 @@ export class BratSettingsTab extends PluginSettingTab {
 		const text = getTranslations().settings;
 
 		return [
+			this.createPluginListDefinition(),
+			this.createThemeListDefinition(),
 			{
 				type: "group",
 				heading: text.general.heading,
@@ -91,8 +93,6 @@ export class BratSettingsTab extends PluginSettingTab {
 					},
 				],
 			},
-			this.createPluginListDefinition(),
-			this.createThemeListDefinition(),
 			{
 				type: "group",
 				heading: text.monitoring.heading,
@@ -157,66 +157,6 @@ export class BratSettingsTab extends PluginSettingTab {
 		containerEl.empty();
 		containerEl.addClass("brat-settings");
 		const text = getTranslations().settings;
-
-		new Setting(containerEl)
-			.setName(text.general.autoEnablePluginsAfterInstallation.name)
-			.setDesc(text.general.autoEnablePluginsAfterInstallation.desc)
-			.addToggle((cb: ToggleComponent) => {
-				cb.setValue(this.plugin.settings.enableAfterInstall).onChange(async (value: boolean) => {
-					this.plugin.settings.enableAfterInstall = value;
-					await this.plugin.saveSettings();
-				});
-			});
-
-		new Setting(containerEl)
-			.setName(text.general.autoUpdatePluginsAtStartup.name)
-			.setDesc(text.general.autoUpdatePluginsAtStartup.desc)
-			.addToggle((cb: ToggleComponent) => {
-				cb.setValue(this.plugin.settings.updateAtStartup).onChange(async (value: boolean) => {
-					this.plugin.settings.updateAtStartup = value;
-					await this.plugin.saveSettings();
-				});
-			});
-
-		new Setting(containerEl)
-			.setName(text.general.autoUpdateThemesAtStartup.name)
-			.setDesc(text.general.autoUpdateThemesAtStartup.desc)
-			.addToggle((cb: ToggleComponent) => {
-				cb.setValue(this.plugin.settings.updateThemesAtStartup).onChange(async (value: boolean) => {
-					this.plugin.settings.updateThemesAtStartup = value;
-					await this.plugin.saveSettings();
-				});
-			});
-
-		new Setting(containerEl)
-			.setName(text.general.preferStableThemeCss.name)
-			.setDesc(text.general.preferStableThemeCss.desc)
-			.addToggle((cb: ToggleComponent) => {
-				cb.setValue(this.plugin.settings.preferStableThemeCss).onChange(async (value: boolean) => {
-					this.plugin.settings.preferStableThemeCss = value;
-					await this.plugin.saveSettings();
-				});
-			});
-
-		new Setting(containerEl)
-			.setName(text.general.selectLatestPluginVersionByDefault.name)
-			.setDesc(text.general.selectLatestPluginVersionByDefault.desc)
-			.addToggle((cb: ToggleComponent) => {
-				cb.setValue(this.plugin.settings.selectLatestPluginVersionByDefault).onChange(async (value: boolean) => {
-					this.plugin.settings.selectLatestPluginVersionByDefault = value;
-					await this.plugin.saveSettings();
-				});
-			});
-
-		new Setting(containerEl)
-			.setName(text.general.allowIncompatiblePlugins.name)
-			.setDesc(text.general.allowIncompatiblePlugins.desc)
-			.addToggle((cb: ToggleComponent) => {
-				cb.setValue(this.plugin.settings.allowIncompatiblePlugins).onChange(async (value: boolean) => {
-					this.plugin.settings.allowIncompatiblePlugins = value;
-					await this.plugin.saveSettings();
-				});
-			});
 
 		const frozenVersions = new Map(this.plugin.settings.pluginSubListFrozenVersion.map((f) => [f.repo, f]));
 		const pluginContainers = new Map<string, { container: HTMLElement; pluginName: string }>();
@@ -423,6 +363,80 @@ export class BratSettingsTab extends PluginSettingTab {
 			});
 		}
 
+		const generalGroup = new SettingGroup(containerEl).setHeading(text.general.heading);
+
+		generalGroup.addSetting((setting) => {
+			setting
+				.setName(text.general.autoEnablePluginsAfterInstallation.name)
+				.setDesc(text.general.autoEnablePluginsAfterInstallation.desc)
+				.addToggle((cb: ToggleComponent) => {
+					cb.setValue(this.plugin.settings.enableAfterInstall).onChange(async (value: boolean) => {
+						this.plugin.settings.enableAfterInstall = value;
+						await this.plugin.saveSettings();
+					});
+				});
+		});
+
+		generalGroup.addSetting((setting) => {
+			setting
+				.setName(text.general.autoUpdatePluginsAtStartup.name)
+				.setDesc(text.general.autoUpdatePluginsAtStartup.desc)
+				.addToggle((cb: ToggleComponent) => {
+					cb.setValue(this.plugin.settings.updateAtStartup).onChange(async (value: boolean) => {
+						this.plugin.settings.updateAtStartup = value;
+						await this.plugin.saveSettings();
+					});
+				});
+		});
+
+		generalGroup.addSetting((setting) => {
+			setting
+				.setName(text.general.autoUpdateThemesAtStartup.name)
+				.setDesc(text.general.autoUpdateThemesAtStartup.desc)
+				.addToggle((cb: ToggleComponent) => {
+					cb.setValue(this.plugin.settings.updateThemesAtStartup).onChange(async (value: boolean) => {
+						this.plugin.settings.updateThemesAtStartup = value;
+						await this.plugin.saveSettings();
+					});
+				});
+		});
+
+		generalGroup.addSetting((setting) => {
+			setting
+				.setName(text.general.preferStableThemeCss.name)
+				.setDesc(text.general.preferStableThemeCss.desc)
+				.addToggle((cb: ToggleComponent) => {
+					cb.setValue(this.plugin.settings.preferStableThemeCss).onChange(async (value: boolean) => {
+						this.plugin.settings.preferStableThemeCss = value;
+						await this.plugin.saveSettings();
+					});
+				});
+		});
+
+		generalGroup.addSetting((setting) => {
+			setting
+				.setName(text.general.selectLatestPluginVersionByDefault.name)
+				.setDesc(text.general.selectLatestPluginVersionByDefault.desc)
+				.addToggle((cb: ToggleComponent) => {
+					cb.setValue(this.plugin.settings.selectLatestPluginVersionByDefault).onChange(async (value: boolean) => {
+						this.plugin.settings.selectLatestPluginVersionByDefault = value;
+						await this.plugin.saveSettings();
+					});
+				});
+		});
+
+		generalGroup.addSetting((setting) => {
+			setting
+				.setName(text.general.allowIncompatiblePlugins.name)
+				.setDesc(text.general.allowIncompatiblePlugins.desc)
+				.addToggle((cb: ToggleComponent) => {
+					cb.setValue(this.plugin.settings.allowIncompatiblePlugins).onChange(async (value: boolean) => {
+						this.plugin.settings.allowIncompatiblePlugins = value;
+						await this.plugin.saveSettings();
+					});
+				});
+		});
+
 		const monitoringGroup = new SettingGroup(containerEl).setHeading(text.monitoring.heading);
 
 		monitoringGroup.addSetting((setting) => {
@@ -579,18 +593,15 @@ export class BratSettingsTab extends PluginSettingTab {
 		return {
 			type: "list",
 			heading: text.betaPluginList.heading,
-			emptyState: text.betaPluginList.emptyState,
-			search: this.createListSearch(text.betaPluginList.filterPlaceholder),
-			addItem: {
-				name: text.betaPluginList.addBetaPlugin,
-				action: () => {
-					this.plugin.betaPlugins.displayAddNewPluginModal(true, false, "", "", "", () => this.update());
-				},
-			},
+			// The add row counts as an item, so leave the filter out while there is nothing to filter.
+			search: this.plugin.settings.pluginList.length ? this.createListSearch(text.betaPluginList.filterPlaceholder) : undefined,
 			items: [
-				// Only show the "edit/remove" guidance when there is at least one plugin;
-				// otherwise the list is empty and the emptyState message is shown instead.
-				...(this.plugin.settings.pluginList.length ? [this.createPluginListDescriptionItem()] : []),
+				this.createAddRowDefinition(
+					text.betaPluginList.addBetaPlugin,
+					() => this.plugin.betaPlugins.displayAddNewPluginModal(true, false, "", "", "", () => this.update()),
+					// The "edit/remove" guidance only makes sense when there is at least one plugin.
+					() => (this.plugin.settings.pluginList.length ? this.createPluginListDescriptionFragment() : text.betaPluginList.emptyState),
+				),
 				...this.plugin.settings.pluginList.map((repository) => {
 					const trackedPlugin = frozenVersions.get(repository);
 					return {
@@ -611,41 +622,39 @@ export class BratSettingsTab extends PluginSettingTab {
 		return {
 			type: "list",
 			heading: text.betaThemeList.heading,
-			emptyState: text.betaThemeList.emptyState,
-			search: this.createListSearch(text.betaThemeList.filterPlaceholder),
-			addItem: {
-				name: text.betaThemeList.addBetaTheme,
-				action: () => {
-					this.plugin.app.setting.close();
-					new AddNewTheme(this.plugin, true, () => this.update()).open();
-				},
-			},
-			items: this.plugin.settings.themesList.map((theme) => ({
-				name: theme.repo,
-				render: (setting) => {
-					this.renderTrackedThemeSetting(setting, theme);
-				},
-			})),
+			// The add row counts as an item, so leave the filter out while there is nothing to filter.
+			search: this.plugin.settings.themesList.length ? this.createListSearch(text.betaThemeList.filterPlaceholder) : undefined,
+			items: [
+				this.createAddRowDefinition(
+					text.betaThemeList.addBetaTheme,
+					() => {
+						this.plugin.app.setting.close();
+						new AddNewTheme(this.plugin, true, () => this.update()).open();
+					},
+					() => (this.plugin.settings.themesList.length ? "" : text.betaThemeList.emptyState),
+				),
+				...this.plugin.settings.themesList.map((theme) => ({
+					name: theme.repo,
+					render: (setting: Setting) => {
+						this.renderTrackedThemeSetting(setting, theme);
+					},
+				})),
+			],
 		};
 	}
 
-	private createPluginListDescriptionItem(): SettingGroupItem<BratSettingsKey> {
-		const guideUrl =
-			"https://github.com/TfTHacker/obsidian42-brat/blob/main/BRAT-DEVELOPER-GUIDE.md#managing-beta-plugin-and-theme-lists-in-settings";
-
+	/** First row of a list: a short description (or a note that the list is empty) and a labelled button to add to it. */
+	private createAddRowDefinition(
+		buttonText: string,
+		onAdd: () => void,
+		getDescription: () => string | DocumentFragment,
+	): SettingGroupItem<BratSettingsKey> {
 		return {
 			name: "",
 			searchable: false,
-			render: (setting) => {
-				setting.settingEl.empty();
-				const line = setting.settingEl.createDiv();
-				line.createSpan({
-					text: getTranslations().settings.betaPluginList.description.editAndRemove,
-				});
-				line.appendText(" ");
-				line.createEl("a", {
-					href: guideUrl,
-					text: "Learn more",
+			render: (setting: Setting) => {
+				setting.setDesc(getDescription()).addButton((btn: ButtonComponent) => {
+					btn.setButtonText(buttonText).setCta().onClick(onAdd);
 				});
 			},
 		};
