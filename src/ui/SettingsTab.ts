@@ -12,12 +12,14 @@ import type {
 } from "obsidian";
 import { PluginSettingTab, requireApiVersion, SecretComponent as SecretComponentClass, Setting, SettingGroup } from "obsidian";
 import { type GitHubTokenInfo, validateGitHubToken } from "../features/githubUtils";
+import { getSnippetLabel, getSnippetUrl, snippetDelete } from "../features/snippets";
 import { themeDelete } from "../features/themes";
 import { getTranslations } from "../i18n";
 import type BratPlugin from "../main";
-import type { Settings as BratPluginSettings, PluginVersion, ThemeInforamtion } from "../settings";
+import type { Settings as BratPluginSettings, PluginVersion, SnippetInformation, ThemeInforamtion } from "../settings";
 import { toastMessage } from "../utils/notifications";
 import { createGitHubResourceLink, createLink } from "../utils/utils";
+import AddNewSnippet from "./AddNewSnippet";
 import AddNewTheme from "./AddNewTheme";
 
 type BratSettingsKey = Extract<keyof BratPluginSettings, string>;
@@ -72,6 +74,11 @@ export class BratSettingsTab extends PluginSettingTab {
 						control: { type: "toggle", key: "updateThemesAtStartup" },
 					},
 					{
+						name: text.general.autoUpdateSnippetsAtStartup.name,
+						desc: text.general.autoUpdateSnippetsAtStartup.desc,
+						control: { type: "toggle", key: "updateSnippetsAtStartup" },
+					},
+					{
 						name: text.general.preferStableThemeCss.name,
 						desc: text.general.preferStableThemeCss.desc,
 						control: { type: "toggle", key: "preferStableThemeCss" },
@@ -93,6 +100,7 @@ export class BratSettingsTab extends PluginSettingTab {
 			},
 			this.createPluginListDefinition(),
 			this.createThemeListDefinition(),
+			this.createSnippetListDefinition(),
 			{
 				type: "group",
 				heading: text.monitoring.heading,
@@ -184,6 +192,16 @@ export class BratSettingsTab extends PluginSettingTab {
 			.addToggle((cb: ToggleComponent) => {
 				cb.setValue(this.plugin.settings.updateThemesAtStartup).onChange(async (value: boolean) => {
 					this.plugin.settings.updateThemesAtStartup = value;
+					await this.plugin.saveSettings();
+				});
+			});
+
+		new Setting(containerEl)
+			.setName(text.general.autoUpdateSnippetsAtStartup.name)
+			.setDesc(text.general.autoUpdateSnippetsAtStartup.desc)
+			.addToggle((cb: ToggleComponent) => {
+				cb.setValue(this.plugin.settings.updateSnippetsAtStartup).onChange(async (value: boolean) => {
+					this.plugin.settings.updateSnippetsAtStartup = value;
 					await this.plugin.saveSettings();
 				});
 			});
@@ -423,6 +441,23 @@ export class BratSettingsTab extends PluginSettingTab {
 			});
 		}
 
+		const snippetGroup = new SettingGroup(containerEl).setHeading(text.snippetList.heading);
+		snippetGroup.addSetting((setting) => {
+			setting.addButton((cb: ButtonComponent) => {
+				cb.setButtonText(text.snippetList.add)
+					.setCta()
+					.onClick(() => {
+						this.plugin.app.setting.close();
+						new AddNewSnippet(this.plugin).open();
+					});
+			});
+		});
+		for (const snippet of this.plugin.settings.snippetsList) {
+			snippetGroup.addSetting((setting) => {
+				this.renderTrackedSnippetSetting(setting, snippet, () => setting.settingEl.remove());
+			});
+		}
+
 		const monitoringGroup = new SettingGroup(containerEl).setHeading(text.monitoring.heading);
 
 		monitoringGroup.addSetting((setting) => {
@@ -629,6 +664,30 @@ export class BratSettingsTab extends PluginSettingTab {
 		};
 	}
 
+	private createSnippetListDefinition(): SettingDefinitionList<BratSettingsKey> {
+		const text = getTranslations().settings.snippetList;
+
+		return {
+			type: "list",
+			heading: text.heading,
+			emptyState: text.emptyState,
+			search: this.createListSearch(text.filterPlaceholder),
+			addItem: {
+				name: text.add,
+				action: () => {
+					this.plugin.app.setting.close();
+					new AddNewSnippet(this.plugin, true, () => this.update()).open();
+				},
+			},
+			items: this.plugin.settings.snippetsList.map((snippet) => ({
+				name: getSnippetLabel(snippet),
+				render: (setting) => {
+					this.renderTrackedSnippetSetting(setting, snippet, () => this.update());
+				},
+			})),
+		};
+	}
+
 	private createPluginListDescriptionItem(): SettingGroupItem<BratSettingsKey> {
 		const guideUrl =
 			"https://github.com/TfTHacker/obsidian42-brat/blob/main/BRAT-DEVELOPER-GUIDE.md#managing-beta-plugin-and-theme-lists-in-settings";
@@ -792,6 +851,28 @@ export class BratSettingsTab extends PluginSettingTab {
 						themeDelete(this.plugin, theme.repo);
 						this.update();
 					}
+				});
+		});
+	}
+
+	private renderTrackedSnippetSetting(setting: Setting, snippet: SnippetInformation, onRemoved: () => void): void {
+		const text = getTranslations().settings.snippetList;
+		setting.setName(createLink({ url: getSnippetUrl(snippet), text: getSnippetLabel(snippet) }));
+		setting.settingEl.addClass("brat-snippet-item");
+		setting.addButton((btn: ButtonComponent) => {
+			let isConfirming = false;
+			btn
+				.setIcon("cross")
+				.setTooltip(text.remove)
+				.setWarning()
+				.onClick(async () => {
+					if (!isConfirming) {
+						isConfirming = true;
+						btn.setButtonText(text.confirmRemoval);
+						return;
+					}
+					await snippetDelete(this.plugin, snippet);
+					onRemoved();
 				});
 		});
 	}

@@ -453,6 +453,88 @@ export const grabCommmunityThemeManifestFile = async (
 	}
 };
 
+/** A CSS file on GitHub. Without a branch, it is the default branch */
+export interface SnippetSource {
+	repo: string;
+	path: string;
+	branch?: string;
+}
+
+/**
+ * Reads a link to a CSS file on GitHub, `user/repository/path/file.css`, or just a repository
+ *
+ * @returns the source, with an empty path if only a repository is given, or null if it is none of these
+ */
+export const parseSnippetAddress = (address: string): SnippetSource | null => {
+	const [host = "", site] =
+		address
+			.trim()
+			.match(
+				/^(?:https?:\/\/)?(?:www\.)?(github|raw\.githubusercontent)\.com\//i,
+			) ?? [];
+	const isLink = host !== "";
+	const isRawLink = isLink && site.toLowerCase() !== "github";
+	let cleaned = address.trim().slice(host.length);
+	if (isLink) {
+		try {
+			cleaned = decodeURIComponent(cleaned.replace(/[?#].*$/, ""));
+		} catch {
+			return null;
+		}
+	}
+	const [user, name, ...rest] = cleaned.split("/").filter(Boolean);
+	if (!name || user.includes(":")) return null;
+	const repo = `${user}/${name.replace(/\.git$/i, "")}`;
+
+	let branch: string | undefined;
+	// Links contain the branch: user/repository/blob/main/file.css
+	if (isRawLink || ["blob", "raw", "tree"].includes(rest[0])) {
+		if (!isRawLink) rest.shift();
+		if (rest[0] === "refs" && ["heads", "tags"].includes(rest[1]))
+			rest.splice(0, 2);
+		branch = rest.shift();
+		if (branch === "HEAD") branch = undefined;
+	}
+	const path = rest.join("/");
+	if (path.toLowerCase().endsWith(".css"))
+		return { repo, path, ...(branch && { branch }) };
+	// A link to a folder offers the files of the repository
+	return path === "" || isLink ? { repo, path: "", ...(branch && { branch }) } : null;
+};
+
+export const grabSnippetCssFile = async (
+	{ repo, path, branch = "HEAD" }: SnippetSource,
+	debugLogging = false,
+): Promise<string | null> => {
+	const encodedPath = path.split("/").map(encodeURIComponent).join("/");
+	try {
+		const response = await requestUrl({
+			url: `https://raw.githubusercontent.com/${repo}/${encodeURIComponent(branch)}/${encodedPath}`,
+		});
+		return response.status === 404 ? null : response.text;
+	} catch (error) {
+		if (debugLogging) console.error("error in grabSnippetCssFile", error);
+		return null;
+	}
+};
+
+/** The paths of all CSS files in a repository */
+export const grabSnippetList = async (
+	{ repo, branch = "HEAD" }: SnippetSource,
+	accessToken = "",
+): Promise<string[]> => {
+	const response = await gitHubRequest({
+		headers: accessToken ? { Authorization: `Token ${accessToken}` } : {},
+		url: `https://api.github.com/repos/${repo}/git/trees/${encodeURIComponent(branch)}?recursive=1`,
+	});
+	const { tree } = response.json as { tree: { path: string; type: string }[] };
+	return tree
+		.filter(
+			({ path, type }) => type === "blob" && path.toLowerCase().endsWith(".css"),
+		)
+		.map(({ path }) => path);
+};
+
 const checksum = (str: string): number => {
 	let sum = 0;
 	for (let i = 0; i < str.length; i++) {

@@ -1,11 +1,14 @@
 import type {} from "@obsidian-typings/obsidian-public-1.11.4";
 import type { SettingTab } from "obsidian";
+import { requireApiVersion } from "obsidian";
 import type { GraduatedPlugin } from "../features/BetaPlugins";
 import type { CommunityPlugin, CommunityTheme } from "../features/githubUtils";
 import { grabCommmunityPluginList, grabCommmunityThemesList } from "../features/githubUtils";
+import { snippetsCheckAndUpdate } from "../features/snippets";
 import { themesCheckAndUpdates } from "../features/themes";
 import type BratPlugin from "../main";
 import { toastMessage } from "../utils/notifications";
+import AddNewSnippet from "./AddNewSnippet";
 import AddNewTheme from "./AddNewTheme";
 import type { SuggesterItem } from "./GenericFuzzySuggester";
 import { GenericFuzzySuggester } from "./GenericFuzzySuggester";
@@ -290,6 +293,27 @@ export default class PluginCommands {
 			showInRibbon: true,
 			callback: async () => {
 				await themesCheckAndUpdates(this.plugin, true);
+			},
+		},
+		{
+			id: "addSnippet",
+			icon: "BratIcon",
+			name: "Snippets: Add a CSS snippet from a GitHub repository",
+			showInRibbon: true,
+			callback: () => {
+				new AddNewSnippet(this.plugin, false, () => {
+					// Obsidian 1.13 and later keep the list until it is updated
+					if (requireApiVersion("1.13.0")) this.plugin.settingsTab.update();
+				}).open();
+			},
+		},
+		{
+			id: "updateSnippets",
+			icon: "BratIcon",
+			name: "Snippets: Update CSS snippets",
+			showInRibbon: true,
+			callback: async () => {
+				await snippetsCheckAndUpdate(this.plugin, true);
 			},
 		},
 		{

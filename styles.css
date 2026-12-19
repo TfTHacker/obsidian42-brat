@@ -201,3 +201,11 @@
 .brat-promotional-links-coffee {
   padding-left: 10px;
 }
+
+/* Long links need the full width */
+.brat-modal .brat-snippet-address {
+  display: block;
+}
+.brat-modal .brat-snippet-address .setting-item-control {
+  margin-top: var(--size-4-2);
+}

@@ -20,6 +20,10 @@ export const en = {
 				name: "Auto-update themes at startup",
 				desc: "If enabled all beta themes will be checked for updates each time Obsidian starts.",
 			},
+			autoUpdateSnippetsAtStartup: {
+				name: "Auto-update CSS snippets at startup",
+				desc: "If enabled all CSS snippets in the list below will be checked for updates each time Obsidian starts.",
+			},
 			preferStableThemeCss: {
 				name: "Prefer stable theme files",
 				desc: "If enabled, BRAT will prefer theme.css over theme-beta.css when installing and updating themes. If the preferred file does not exist, BRAT will use the other file.",
@@ -108,6 +112,14 @@ export const en = {
 			confirmRemoval: "Click once more to confirm removal",
 			copyThemeIdentifier: "Copy theme identifier",
 		},
+		snippetList: {
+			heading: "CSS snippet list",
+			add: "Add CSS snippet",
+			filterPlaceholder: "Filter snippets",
+			emptyState: "No CSS snippets added yet.",
+			remove: "Remove this snippet from BRAT",
+			confirmRemoval: "Click once more to confirm removal",
+		},
 		copyIdentifier: {
 			copied: (identifier: string): string => `Copied: ${identifier}`,
 			failed: "Failed to copy identifier. Check clipboard permissions.",
@@ -175,6 +187,32 @@ export const en = {
 		updated: (themeName: string, repository: string): string => `${themeName} theme updated from ${repository}.`,
 		removed: (repository: string): string =>
 			`Removed ${repository} from BRAT themes list and will no longer be updated. However, the theme files still exist in the vault. To remove them, go into Settings > Appearance and remove the theme.`,
+	},
+	addSnippetModal: {
+		title: "Add CSS snippet",
+		address: "GitHub link",
+		addressDesc: "Link to a .css file. Or enter a repository to choose from its .css files.",
+	},
+	snippetMessages: {
+		invalidAddress: "This is not a link to a GitHub repository or .css file.",
+		unsafeName: (label: string): string => `${label}: the file name is too long or contains characters that are not allowed.`,
+		alreadyInList: "This snippet is already in the list.",
+		sameFileName: (fileName: string, other: string): string =>
+			`BRAT already manages a snippet named ${fileName}: ${other}. Remove it from the list first.`,
+		notFound: (label: string): string => `${label} could not be downloaded.`,
+		noCssFiles: (repository: string): string => `${repository} has no .css files.`,
+		overwriteTitle: "Overwrite snippet?",
+		overwrite: (fileName: string, label: string): string =>
+			`Your vault already has a different snippet named ${fileName}. Do you want to replace it with ${label}? Your version will be lost.`,
+		overwriteButton: "Overwrite",
+		installed: (label: string): string => `${label} was installed and turned on.`,
+		updated: (label: string): string => `${label} was updated.`,
+		editedLocally: (label: string): string =>
+			`${label} has an update, but you changed the file in your vault, so it was not updated. To get the update, remove the snippet from the BRAT list and add it again.`,
+		checking: "Checking CSS snippets for updates",
+		checked: "All CSS snippets have been checked.",
+		removed: (label: string): string =>
+			`${label} was removed from the BRAT list and will no longer be updated. The file is still in your vault. To turn it off, go to Settings > Appearance.`,
 	},
 	versionSuggestModal: {
 		title: "Select a version",
