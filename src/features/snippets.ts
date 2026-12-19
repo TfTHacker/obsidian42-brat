@@ -9,6 +9,7 @@ import { isSafeVaultFileName } from "../utils/utils";
 import { grabSnippetCssFile, type SnippetSource } from "./githubUtils";
 
 const MAX_CHECKSUMS = 20;
+const MAX_LISTED_PROBLEMS = 5;
 
 /** The file name in the snippets folder. Snippets from different folders can share it */
 const getFileName = (source: SnippetSource): string => source.path.split("/").pop() ?? "";
@@ -49,31 +50,30 @@ export const getSnippetLabel = (source: SnippetSource): string => `${source.repo
 export const getSnippetUrl = (source: SnippetSource): string =>
 	`https://github.com/${source.repo}/blob/${encodeURIComponent(source.branch ?? "HEAD")}/${source.path.split("/").map(encodeURIComponent).join("/")}`;
 
-/**
- * Installs a CSS snippet, turns it on and keeps it up to date from now on
- *
- * @returns true for success
- */
-export const snippetAdd = async (plugin: BratPlugin, source: SnippetSource): Promise<boolean> => {
+/** The message is empty if the user chose to keep their own file */
+interface InstallResult {
+	isInstalled: boolean;
+	message: string;
+}
+
+const installSnippet = async (plugin: BratPlugin, source: SnippetSource): Promise<InstallResult> => {
+	const failed = (message: string): InstallResult => ({ isInstalled: false, message });
 	const text = getTranslations().snippetMessages;
 	const label = getSnippetLabel(source);
 	const fileName = getFileName(source);
 
 	// Security: the file name becomes part of a path in the vault
 	if (!isSafeVaultFileName(fileName)) {
-		toastMessage(plugin, text.unsafeName(label));
-		return false;
+		return failed(text.unsafeName(label));
 	}
 	const existing = plugin.settings.snippetsList.find((snippet) => isSameFile(snippet, source));
 	if (existing) {
-		toastMessage(plugin, getSnippetLabel(existing) === label ? text.alreadyInList : text.sameFileName(fileName, getSnippetLabel(existing)));
-		return false;
+		return failed(getSnippetLabel(existing) === label ? text.alreadyInList : text.sameFileName(fileName, getSnippetLabel(existing)));
 	}
 
 	const css = await grabSnippetCssFile(source, plugin.settings.debuggingMode);
 	if (!css) {
-		toastMessage(plugin, text.notFound(label));
-		return false;
+		return failed(text.notFound(label));
 	}
 
 	const installed = await readInstalledSnippet(plugin, source);
@@ -84,7 +84,7 @@ export const snippetAdd = async (plugin: BratPlugin, source: SnippetSource): Pro
 			message: text.overwrite(fileName, label),
 			okButtonText: text.overwriteButton,
 		});
-		if (!overwrite) return false;
+		if (!overwrite) return failed("");
 	}
 
 	await writeSnippet(plugin, source, css);
@@ -92,10 +92,52 @@ export const snippetAdd = async (plugin: BratPlugin, source: SnippetSource): Pro
 	await plugin.saveSettings();
 	plugin.app.customCss.setCssEnabledStatus(await getInstalledName(plugin, fileName), true);
 
-	const msg = text.installed(label);
-	void plugin.log(msg, false);
-	toastMessage(plugin, msg, 10);
-	return true;
+	const message = text.installed(label);
+	void plugin.log(message, false);
+	return { isInstalled: true, message };
+};
+
+/**
+ * Installs a CSS snippet, turns it on and keeps it up to date from now on
+ *
+ * @returns true for success
+ */
+export const snippetAdd = async (plugin: BratPlugin, source: SnippetSource): Promise<boolean> => {
+	const { isInstalled, message } = await installSnippet(plugin, source);
+	if (message) toastMessage(plugin, message, 10);
+	return isInstalled;
+};
+
+/**
+ * Adds several CSS snippets and reports the result in one message. A failure does not stop the others
+ *
+ * @returns true if at least one was installed
+ */
+export const snippetsAdd = async (plugin: BratPlugin, sources: SnippetSource[]): Promise<boolean> => {
+	const text = getTranslations().snippetMessages;
+	const notice = plugin.settings.notificationsEnabled ? new Notice(`BRAT\n${text.installing}`, 0) : undefined;
+	const problems: string[] = [];
+	let installedCount = 0;
+	for (const source of sources) {
+		try {
+			const { isInstalled, message } = await installSnippet(plugin, source);
+			if (isInstalled) installedCount++;
+			else if (message) problems.push(message);
+		} catch (error) {
+			// The file was found, but could not be installed
+			console.error("BRAT - could not install the snippet", source, error);
+			problems.push(`${getSnippetLabel(source)}: ${error instanceof Error ? error.message : String(error)}`);
+		}
+	}
+	notice?.hide();
+
+	const lines = [text.installedCount(installedCount, sources.length), ...problems.slice(0, MAX_LISTED_PROBLEMS)];
+	if (problems.length > MAX_LISTED_PROBLEMS) {
+		console.error("BRAT - snippets that were not installed", problems);
+		lines.push(text.moreProblems(problems.length - MAX_LISTED_PROBLEMS));
+	}
+	toastMessage(plugin, lines.join("\n"), problems.length > 0 ? 30 : 10);
+	return installedCount > 0;
 };
 
 /** Updates one snippet, unless it was edited in this vault */

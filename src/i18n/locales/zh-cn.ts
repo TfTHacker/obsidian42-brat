@@ -192,7 +192,16 @@ export const zhCn = {
 		address: "GitHub 链接",
 		addressDesc: ".css 文件的链接。也可以输入仓库，然后从其 .css 文件中选择。",
 	},
+	pickSnippetsModal: {
+		title: "选择 CSS 代码片段",
+		selectAll: "全选",
+		alreadyInList: "已在列表中",
+		add: (count: number): string => `添加所选 (${count})`,
+	},
 	snippetMessages: {
+		installing: "正在安装 CSS 代码片段",
+		installedCount: (installed: number, total: number): string => `已安装并启用的 CSS 代码片段：${installed}/${total}`,
+		moreProblems: (count: number): string => `其他问题：${count} 个。请查看开发者控制台。`,
 		invalidAddress: "这不是 GitHub 仓库或 .css 文件的链接。",
 		unsafeName: (label: string): string => `${label}：文件名过长或包含不允许的字符。`,
 		alreadyInList: "这个代码片段已经在列表中。",
