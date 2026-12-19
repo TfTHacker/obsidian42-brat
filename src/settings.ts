@@ -7,6 +7,9 @@ export interface ThemeInforamtion {
 	lastUpdate: string;
 }
 
+/** Which releases a plugin that follows the latest version receives */
+export type ReleaseChannel = "stable" | "beta";
+
 export interface PluginVersion {
 	repo: string; // path to the GitHub repository
 	// eslint-disable-next-line @typescript-eslint/no-redundant-type-constituents
@@ -15,6 +18,7 @@ export interface PluginVersion {
 	token?: string; // optional private API key
 	tokenName?: string; // name of secret in SecretStorage for per-repo token
 	isIncompatible?: boolean; // if the plugin is incompatible
+	releaseChannel?: ReleaseChannel; // not set: follow the stableReleasesOnly setting
 }
 
 export interface Settings {
@@ -35,6 +39,7 @@ export interface Settings {
 	personalAccessToken?: string;
 	globalTokenName?: string; // name of secret in SecretStorage for global PAT
 	selectLatestPluginVersionByDefault: boolean;
+	stableReleasesOnly: boolean; // default for plugins without their own releaseChannel
 	allowIncompatiblePlugins: boolean;
 }
 
@@ -55,6 +60,7 @@ export const DEFAULT_SETTINGS: Settings = {
 	globalTokenName: "",
 	personalAccessToken: "",
 	selectLatestPluginVersionByDefault: false,
+	stableReleasesOnly: false,
 	allowIncompatiblePlugins: false,
 };
 
@@ -153,6 +159,41 @@ export function existBetaThemeinInList(
 		(t) => t.repo === repositoryPath,
 	);
 	return !!testIfThemExists;
+}
+
+/**
+ * The release channel set for one plugin
+ *
+ * @returns the channel, or undefined if the plugin follows the global setting
+ */
+export function getPluginReleaseChannel(
+	plugin: BratPlugin,
+	repositoryPath: string,
+): ReleaseChannel | undefined {
+	return plugin.settings.pluginSubListFrozenVersion.find(
+		(p) => p.repo === repositoryPath,
+	)?.releaseChannel;
+}
+
+/**
+ * Sets the release channel for a plugin
+ *
+ * @param plugin - the plugin object
+ * @param repositoryPath - path to the GitHub repository
+ * @param releaseChannel - the channel, or undefined to follow the global setting
+ */
+export function updatePluginReleaseChannel(
+	plugin: BratPlugin,
+	repositoryPath: string,
+	releaseChannel: ReleaseChannel | undefined,
+): void {
+	const trackedPlugin = plugin.settings.pluginSubListFrozenVersion.find(
+		(p) => p.repo === repositoryPath,
+	);
+	if (trackedPlugin) {
+		trackedPlugin.releaseChannel = releaseChannel;
+		void plugin.saveSettings();
+	}
 }
 
 /**

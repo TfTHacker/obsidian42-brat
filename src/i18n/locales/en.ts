@@ -28,6 +28,10 @@ export const en = {
 				name: "Select latest plugin version by default",
 				desc: "If enabled the latest version will be selected by default when adding a new plugin.",
 			},
+			stableReleasesOnly: {
+				name: "Only use stable plugin releases",
+				desc: 'If enabled, BRAT skips beta versions (releases marked as pre-release on GitHub) when installing and updating plugins. You can choose differently for each plugin with its "edit" button. An installed beta stays until a newer stable release is available.',
+			},
 			allowIncompatiblePlugins: {
 				name: "Allow incompatible plugins",
 				desc: "If enabled, plugins with higher app versions will be allowed to be installed. Also it allows desktop-only plugins to be installed on mobile devices.",
@@ -88,6 +92,8 @@ export const en = {
 			},
 			addBetaPlugin: "Add beta plugin",
 			trackedVersion: (version: string, frozen: boolean): string => ` Tracked version: ${version} ${frozen ? "(frozen)" : ""}`,
+			stableOnly: " (stable releases only)",
+			includesBeta: " (includes beta versions)",
 			incompatible: " (incompatible)",
 			secretMissing: (secretName: string): string => ` Secret not defined or empty: ${secretName}`,
 			secretMissingTitle: "Token name configured but secret is missing. Add the secret or update the plugin configuration.",
@@ -147,6 +153,11 @@ export const en = {
 			selectVersionEllipsis: "Select a version...",
 			latestVersion: "Latest version",
 			prereleaseSuffix: "(Prerelease)",
+			releaseTypeName: "Release type",
+			releaseTypeDesc: "Choose whether this plugin also receives beta versions.",
+			releaseTypeDefault: (stableOnly: boolean): string => `Default (${stableOnly ? "stable only" : "include beta versions"})`,
+			releaseTypeStable: "Stable only",
+			releaseTypeBeta: "Include beta versions",
 			useLatestName: "Always use the latest version",
 			useLatestDesc:
 				"Keep this plugin on its newest release and update it automatically. Turn this off to pin a specific version from the list.",

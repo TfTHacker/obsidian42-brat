@@ -30,6 +30,10 @@ export const de = {
 				name: "Neueste Plugin-Version standardmäßig auswählen",
 				desc: "Wenn aktiviert, wird beim Hinzufügen eines neuen Plugins standardmäßig die neueste Version ausgewählt.",
 			},
+			stableReleasesOnly: {
+				name: "Nur stabile Plugin-Versionen verwenden",
+				desc: "Wenn aktiviert, überspringt BRAT beim Installieren und Aktualisieren von Plugins Beta-Versionen (auf GitHub als Pre-Release markiert). Über die Schaltfläche „Bearbeiten“ kannst du das für jedes Plugin einzeln festlegen. Eine installierte Beta bleibt, bis eine neuere stabile Version verfügbar ist.",
+			},
 			allowIncompatiblePlugins: {
 				name: "Inkompatible Plugins erlauben",
 				desc: "Wenn aktiviert, können Plugins installiert werden, die eine höhere Obsidian-Version voraussetzen. Außerdem können Desktop-only-Plugins auf Mobilgeräten installiert werden.",
@@ -93,6 +97,8 @@ export const de = {
 			addBetaPlugin: "Beta-Plugin hinzufügen",
 			trackedVersion: (version: string, frozen: boolean): string =>
 				` Verfolgte Version: ${version === "latest" ? "neueste Version" : version} ${frozen ? "(fixiert)" : ""}`,
+			stableOnly: " (nur stabile Versionen)",
+			includesBeta: " (mit Beta-Versionen)",
 			incompatible: " (inkompatibel)",
 			secretMissing: (secretName: string): string => ` Secret nicht definiert oder leer: ${secretName}`,
 			secretMissingTitle:
@@ -153,6 +159,11 @@ export const de = {
 			selectVersionEllipsis: "Version auswählen...",
 			latestVersion: "Neueste Version",
 			prereleaseSuffix: "(Vorabversion)",
+			releaseTypeName: "Versionstyp",
+			releaseTypeDesc: "Lege fest, ob dieses Plugin auch Beta-Versionen erhält.",
+			releaseTypeDefault: (stableOnly: boolean): string => `Standard (${stableOnly ? "nur stabile Versionen" : "mit Beta-Versionen"})`,
+			releaseTypeStable: "Nur stabile Versionen",
+			releaseTypeBeta: "Beta-Versionen einschließen",
 			useLatestName: "Immer die neueste Version verwenden",
 			useLatestDesc:
 				"Hält dieses Plugin auf der neuesten Version und aktualisiert es automatisch. Deaktivieren, um eine bestimmte Version aus der Liste festzulegen.",

@@ -529,6 +529,12 @@ export type Release = {
 	}[];
 };
 
+const RELEASES_PER_PAGE = 30; // GitHub's default page size
+const MAX_RELEASE_PAGES = 10; // safety stop, so one repository cannot use up the rate limit
+
+const hasManifest = (release: Release): boolean =>
+	release.assets.some((asset) => asset.name === "manifest.json");
+
 /**
  * Gets either a specific release or the latest release from a GitHub repository
  *
@@ -538,6 +544,7 @@ export type Release = {
  * @param debugLogging - Enable debug logging (default: false)
  * @param isPrivate - Whether the repository is private (default: false)
  * @param personalAccessToken - GitHub personal access token for private repos
+ * @param searchOlderReleases - Look past the newest releases when none of them is stable. Costs extra requests (default: false)
  * @returns Promise<Release | null> Release information or null if not found/error
  *
  * @example
@@ -560,6 +567,7 @@ export const grabReleaseFromRepository = async (
 	debugLogging = false,
 	isPrivate = false,
 	personalAccessToken?: string,
+	searchOlderReleases = false,
 ): Promise<Release | null> => {
 	try {
 		const apiUrl =
@@ -594,6 +602,34 @@ export const grabReleaseFromRepository = async (
 				: Array.isArray(responseJson)
 					? (responseJson as Release[])
 					: [];
+
+		// The newest releases can all be pre-releases, so look further back for a stable one
+		if (
+			searchOlderReleases &&
+			!includePrereleases &&
+			(!version || version === "latest")
+		) {
+			let lastPageSize = releases.length;
+			for (
+				let page = 2;
+				page <= MAX_RELEASE_PAGES &&
+				lastPageSize === RELEASES_PER_PAGE &&
+				!releases.some((release) => !release.prerelease && hasManifest(release));
+				page++
+			) {
+				const nextPage: unknown = (
+					await gitHubRequest({
+						url: `${apiUrl}?per_page=${RELEASES_PER_PAGE}&page=${page}`,
+						headers,
+					})
+				).json;
+				const olderReleases = Array.isArray(nextPage)
+					? (nextPage as Release[])
+					: [];
+				releases.push(...olderReleases);
+				lastPageSize = olderReleases.length;
+			}
+		}
 
 		if (debugLogging) {
 			console.error(
@@ -630,7 +666,7 @@ export const grabReleaseFromRepository = async (
 				})
 				.filter((release) => includePrereleases || !release.prerelease)
 				// When no version is requested, skip releases without a manifest.json (e.g. other software released from the same repository)
-				.filter((release) => (version && version !== "latest") || release.assets.some((asset) => asset.name === "manifest.json"))[0] ?? null
+				.filter((release) => (version && version !== "latest") || hasManifest(release))[0] ?? null
 		);
 	} catch (error) {
 		// Special handling for rate limit errors

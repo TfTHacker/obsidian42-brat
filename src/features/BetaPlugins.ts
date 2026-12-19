@@ -5,7 +5,13 @@ import { compare as compareVersions, coerce as semverCoerce } from "semver";
 import { confirm } from "src/ui/ConfirmModal";
 import { GHRateLimitError, GitHubResponseError } from "src/utils/GitHubAPIErrors";
 import type BratPlugin from "../main";
-import { addBetaPluginToList } from "../settings";
+import {
+	addBetaPluginToList,
+	existBetaPluginInList,
+	getPluginReleaseChannel,
+	type ReleaseChannel,
+	updatePluginReleaseChannel,
+} from "../settings";
 import AddNewPluginModal from "../ui/AddNewPluginModal";
 import { isConnectedToInternet } from "../utils/internetconnection";
 import { toastMessage } from "../utils/notifications";
@@ -62,7 +68,19 @@ export interface AddPluginOptions {
 	enableAfterInstall?: boolean;
 	/** name of the secret in SecretStorage to use as the token for this repo */
 	secretName?: string;
+	/** sets the plugin's release channel; "default" follows the global setting, not set keeps the current choice */
+	releaseChannel?: ReleaseChannel | "default";
 }
+
+/** "default" is stored as "not set", so the plugin follows the global setting */
+const toStoredChannel = (channel: ReleaseChannel | "default"): ReleaseChannel | undefined => (channel === "default" ? undefined : channel);
+
+/** Whether version `a` is newer than `b`. False when either is missing or not a version number */
+const isNewerVersion = (a: string | undefined, b: string): boolean => {
+	const versionA = semverCoerce(a, { includePrerelease: true, loose: true });
+	const versionB = semverCoerce(b, { includePrerelease: true, loose: true });
+	return Boolean(versionA && versionB && compareVersions(versionA.version, versionB.version) === 1);
+};
 
 /**
  * Primary handler for adding, updating, deleting beta plugins tracked by this plugin
@@ -111,6 +129,7 @@ export default class BetaPlugins {
 	 * @param reportIssues - Whether to display error messages to the user. Defaults to `false`.
 	 * @param specifyVersion - A specific version to validate. Defaults to an empty string, which fetches the latest release.
 	 * @param privateApiKey - An optional private API key for accessing private repositories. Defaults to an empty string.
+	 * @param searchOlderReleases - Whether to look past the newest releases when none of them is stable. Defaults to `false`.
 	 *
 	 * @returns A promise that resolves to the plugin's `PluginManifest` if valid, or `null` if validation fails.
 	 *
@@ -128,6 +147,7 @@ export default class BetaPlugins {
 		reportIssues = false,
 		specifyVersion = "",
 		privateApiKey = "",
+		searchOlderReleases = false,
 	): Promise<PluginManifest | null> {
 		const noticeTimeout = 15;
 
@@ -147,6 +167,7 @@ export default class BetaPlugins {
 				this.plugin.settings.debuggingMode,
 				isPrivate,
 				token,
+				searchOlderReleases,
 			);
 
 			if (!release) {
@@ -284,10 +305,17 @@ export default class BetaPlugins {
 	 * @param getManifest    - grab the remote manifest file
 	 * @param specifyVersion - grab the specified version if set
 	 * @param tokenValue  - token value from SecretStorage
+	 * @param searchOlderReleases - look past the newest releases when none of them is stable
 	 *
 	 * @returns all release files as strings based on the ReleaseFiles interface
 	 */
-	async getAllReleaseFiles(repositoryPath: string, getManifest: boolean, specifyVersion = "", tokenValue = ""): Promise<ReleaseFiles> {
+	async getAllReleaseFiles(
+		repositoryPath: string,
+		getManifest: boolean,
+		specifyVersion = "",
+		tokenValue = "",
+		searchOlderReleases = false,
+	): Promise<ReleaseFiles> {
 		// Use provided token for API calls
 		const token = tokenValue;
 
@@ -302,6 +330,7 @@ export default class BetaPlugins {
 			this.plugin.settings.debuggingMode,
 			isPrivate,
 			token,
+			searchOlderReleases,
 		);
 
 		if (!release) {
@@ -358,6 +387,7 @@ export default class BetaPlugins {
 			forceReinstall = false,
 			enableAfterInstall = this.plugin.settings.enableAfterInstall,
 			secretName = "", // Name of secret in SecretStorage
+			releaseChannel,
 		} = options;
 		try {
 			if (this.plugin.settings.debuggingMode) {
@@ -394,10 +424,38 @@ export default class BetaPlugins {
 			// Don't report issues on the beta-manifest probe: most plugins have no beta
 			// manifest, so a failure here is expected and would produce a spurious toast
 			// on top of the regular-manifest attempt below.
-			let primaryManifest = await this.validateRepository(repositoryPath, true, false, specifyVersion, tokenValue);
+			const stableOnly = this.tracksStableReleasesOnly(repositoryPath, specifyVersion, releaseChannel);
+			let primaryManifest = stableOnly ? null : await this.validateRepository(repositoryPath, true, false, specifyVersion, tokenValue);
 			const usingBetaManifest: boolean = !!primaryManifest;
 			// attempt to get manifest.json
-			if (!usingBetaManifest) primaryManifest = await this.validateRepository(repositoryPath, false, true, specifyVersion, tokenValue);
+			if (!usingBetaManifest)
+				primaryManifest = await this.validateRepository(repositoryPath, false, !stableOnly, specifyVersion, tokenValue, stableOnly);
+
+			// Saves the choices made for a tracked plugin when nothing gets installed
+			const keepInstalledVersion = async (msg: string): Promise<true> => {
+				const isIncompatibleNow = this.plugin.settings.pluginSubListFrozenVersion.find((p) => p.repo === repositoryPath)?.isIncompatible;
+				addBetaPluginToList(this.plugin, repositoryPath, specifyVersion || "latest", isIncompatibleNow, secretName);
+				if (releaseChannel) updatePluginReleaseChannel(this.plugin, repositoryPath, toStoredChannel(releaseChannel));
+				await this.plugin.log(msg, true);
+				toastMessage(this.plugin, msg, noticeTimeout);
+				return true;
+			};
+			const isTracked = existBetaPluginInList(this.plugin, repositoryPath);
+
+			// A stable release with a broken manifest is an error, and is reported below
+			const hasNoStableRelease =
+				primaryManifest === null &&
+				stableOnly &&
+				!(await grabReleaseFromRepository(repositoryPath, "latest", false, this.plugin.settings.debuggingMode, false, tokenValue, true));
+			if (hasNoStableRelease) {
+				const msg = `${repositoryPath}\nNo stable release was found for this plugin. To use its beta versions, change its release type in the BRAT settings.`;
+				const isRoutineCheck = updatePluginFiles && !forceReinstall;
+				if (isTracked && !isRoutineCheck) return await keepInstalledVersion(msg);
+				await this.plugin.log(msg, true);
+				// A routine update check has nothing to do here, so only speak up when asked to report
+				if (!isRoutineCheck || reportIfNotUpdated) toastMessage(this.plugin, msg, noticeTimeout);
+				return isRoutineCheck;
+			}
 
 			if (primaryManifest === null) {
 				const msg = `${repositoryPath}\nA manifest.json file does not exist in the latest release of the repository. This plugin cannot be installed.`;
@@ -471,11 +529,11 @@ export default class BetaPlugins {
 			}
 
 			const getRelease = async () => {
-				const rFiles = await this.getAllReleaseFiles(repositoryPath, usingBetaManifest, specifyVersion, tokenValue);
+				const rFiles = await this.getAllReleaseFiles(repositoryPath, usingBetaManifest, specifyVersion, tokenValue, stableOnly);
 
 				console.debug("rFiles", rFiles);
 				// if beta, use that manifest, or if there is no manifest in release, use the primaryManifest
-				if (usingBetaManifest || rFiles.manifest === "") rFiles.manifest = JSON.stringify(primaryManifest, null, 4);
+				if (usingBetaManifest || stableOnly || rFiles.manifest === "") rFiles.manifest = JSON.stringify(primaryManifest, null, 4);
 
 				const manifestObj = JSON.parse(rFiles.manifest ?? "") as PluginManifestEx;
 
@@ -538,6 +596,15 @@ export default class BetaPlugins {
 			};
 
 			if (!updatePluginFiles || forceReinstall) {
+				// Never replace a newer beta with an older stable release. Keep the beta
+				// until a stable release catches up with it.
+				const installedVersion = stableOnly && isTracked ? await this.getInstalledVersion(primaryManifest.id) : undefined;
+				if (isNewerVersion(installedVersion, primaryManifest.version)) {
+					return await keepInstalledVersion(
+						`${repositoryPath}\nVersion ${installedVersion} is newer than the latest stable release (${primaryManifest.version}), so it stays installed until a newer stable release is available.`,
+					);
+				}
+
 				const releaseFiles = await getRelease();
 				if (releaseFiles === null) return false;
 
@@ -600,6 +667,7 @@ export default class BetaPlugins {
 					isIncompatible,
 					secretName, // Store secret name in settings
 				);
+				if (releaseChannel) updatePluginReleaseChannel(this.plugin, repositoryPath, toStoredChannel(releaseChannel));
 				if (enableAfterInstall) {
 					const { plugins } = this.plugin.app;
 					const pluginTargetFolderPath = normalizePath(`${plugins.getPluginFolder()}/${primaryManifest.id}`);
@@ -730,6 +798,35 @@ export default class BetaPlugins {
 			return false;
 		}
 		return true;
+	}
+
+	/**
+	 * The version in a plugin's folder. Reads the files, as Obsidian's own list can be outdated
+	 *
+	 * @returns the version, or undefined if the plugin is missing or incomplete
+	 */
+	private async getInstalledVersion(pluginId: string): Promise<string | undefined> {
+		const { adapter, configDir } = this.plugin.app.vault;
+		const pluginFolder = normalizePath(`${configDir}/plugins/${pluginId}`);
+		try {
+			if (!(await adapter.exists(`${pluginFolder}/main.js`))) return undefined;
+			return (JSON.parse(await adapter.read(`${pluginFolder}/manifest.json`)) as PluginManifest).version;
+		} catch {
+			return undefined;
+		}
+	}
+
+	/**
+	 * Whether only stable releases should be considered for a plugin
+	 *
+	 * @param repositoryPath - path to the GitHub repository
+	 * @param specifyVersion - the requested version. A specific version is always allowed, even a pre-release
+	 * @param releaseChannel - the channel being set, if any. Otherwise the stored choice is used
+	 */
+	private tracksStableReleasesOnly(repositoryPath: string, specifyVersion: string, releaseChannel?: ReleaseChannel | "default"): boolean {
+		if (specifyVersion !== "" && specifyVersion !== "latest") return false;
+		const channel = releaseChannel ? toStoredChannel(releaseChannel) : getPluginReleaseChannel(this.plugin, repositoryPath);
+		return channel ? channel === "stable" : this.plugin.settings.stableReleasesOnly;
 	}
 
 	/**

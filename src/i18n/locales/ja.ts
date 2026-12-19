@@ -30,6 +30,10 @@ export const ja = {
 				name: "既定で最新のプラグインバージョンを選択",
 				desc: "有効にすると、新しいプラグインを追加するときに最新バージョンが既定で選択されます。",
 			},
+			stableReleasesOnly: {
+				name: "安定版のプラグインリリースのみを使用",
+				desc: "有効にすると、BRAT はプラグインのインストールと更新でベータ版（GitHub でプレリリースとされているもの）をスキップします。プラグインごとの設定は編集ボタンから変更できます。インストール済みのベータ版は、より新しい安定版が公開されるまで維持されます。",
+			},
 			allowIncompatiblePlugins: {
 				name: "互換性のないプラグインを許可",
 				desc: "有効にすると、より新しい Obsidian バージョンを必要とするプラグインをインストールできます。また、デスクトップ専用プラグインをモバイル端末にインストールすることも許可されます。",
@@ -91,6 +95,8 @@ export const ja = {
 			addBetaPlugin: "Beta プラグインを追加",
 			trackedVersion: (version: string, frozen: boolean): string =>
 				` 追跡中のバージョン：${version === "latest" ? "最新バージョン" : version}${frozen ? "（固定）" : ""}`,
+			stableOnly: "（安定版のみ）",
+			includesBeta: "（ベータ版を含む）",
 			incompatible: "（互換性なし）",
 			secretMissing: (secretName: string): string => ` シークレットが未定義または空です：${secretName}`,
 			secretMissingTitle:
@@ -152,6 +158,11 @@ export const ja = {
 			selectVersionEllipsis: "バージョンを選択...",
 			latestVersion: "最新バージョン",
 			prereleaseSuffix: "（プレリリース）",
+			releaseTypeName: "リリースの種類",
+			releaseTypeDesc: "このプラグインでベータ版も受け取るかどうかを選択します。",
+			releaseTypeDefault: (stableOnly: boolean): string => `既定（${stableOnly ? "安定版のみ" : "ベータ版を含む"}）`,
+			releaseTypeStable: "安定版のみ",
+			releaseTypeBeta: "ベータ版を含む",
 			useLatestName: "常に最新バージョンを使用",
 			useLatestDesc: "このプラグインを最新リリースに保ち、自動的に更新します。オフにすると、一覧から特定のバージョンを固定できます。",
 		},

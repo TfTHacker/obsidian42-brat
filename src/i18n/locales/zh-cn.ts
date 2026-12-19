@@ -30,6 +30,10 @@ export const zhCn = {
 				name: "默认选择插件最新版本",
 				desc: "开启后，添加新插件时会默认选择最新版本。",
 			},
+			stableReleasesOnly: {
+				name: "仅使用插件的稳定版",
+				desc: "开启后，BRAT 在安装和更新插件时会跳过测试版（在 GitHub 上标记为预发布的版本）。可通过编辑按钮为每个插件单独设置。已安装的测试版会保留，直到有更新的稳定版发布。",
+			},
 			allowIncompatiblePlugins: {
 				name: "允许安装不兼容插件",
 				desc: "开启后，可以安装要求更高 Obsidian 版本的插件，也可以在移动端安装仅支持桌面端的插件。",
@@ -90,6 +94,8 @@ export const zhCn = {
 			addBetaPlugin: "添加 Beta 插件",
 			trackedVersion: (version: string, frozen: boolean): string =>
 				`跟踪版本：${version === "latest" ? "最新版本" : version}${frozen ? "（固定）" : ""}`,
+			stableOnly: "（仅稳定版）",
+			includesBeta: "（包含测试版）",
 			incompatible: "（不兼容）",
 			secretMissing: (secretName: string): string => `密钥未定义或为空：${secretName}`,
 			secretMissingTitle: "已配置密钥名称，但密钥不存在或为空。请添加密钥，或更新该插件配置。",
@@ -147,6 +153,11 @@ export const zhCn = {
 			selectVersionEllipsis: "选择版本...",
 			latestVersion: "最新版本",
 			prereleaseSuffix: "（预发布）",
+			releaseTypeName: "版本类型",
+			releaseTypeDesc: "选择此插件是否也接收测试版。",
+			releaseTypeDefault: (stableOnly: boolean): string => `默认（${stableOnly ? "仅稳定版" : "包含测试版"}）`,
+			releaseTypeStable: "仅稳定版",
+			releaseTypeBeta: "包含测试版",
 			useLatestName: "始终使用最新版本",
 			useLatestDesc: "让此插件保持最新发布版本并自动更新。关闭后可从列表中固定某个特定版本。",
 		},

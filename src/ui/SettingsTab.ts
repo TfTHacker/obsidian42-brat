@@ -85,6 +85,11 @@ export class BratSettingsTab extends PluginSettingTab {
 						},
 					},
 					{
+						name: text.general.stableReleasesOnly.name,
+						desc: text.general.stableReleasesOnly.desc,
+						control: { type: "toggle", key: "stableReleasesOnly" },
+					},
+					{
 						name: text.general.allowIncompatiblePlugins.name,
 						desc: text.general.allowIncompatiblePlugins.desc,
 						control: { type: "toggle", key: "allowIncompatiblePlugins" },
@@ -209,6 +214,16 @@ export class BratSettingsTab extends PluginSettingTab {
 			});
 
 		new Setting(containerEl)
+			.setName(text.general.stableReleasesOnly.name)
+			.setDesc(text.general.stableReleasesOnly.desc)
+			.addToggle((cb: ToggleComponent) => {
+				cb.setValue(this.plugin.settings.stableReleasesOnly).onChange(async (value: boolean) => {
+					this.plugin.settings.stableReleasesOnly = value;
+					await this.plugin.saveSettings();
+				});
+			});
+
+		new Setting(containerEl)
 			.setName(text.general.allowIncompatiblePlugins.name)
 			.setDesc(text.general.allowIncompatiblePlugins.desc)
 			.addToggle((cb: ToggleComponent) => {
@@ -265,7 +280,7 @@ export class BratSettingsTab extends PluginSettingTab {
 				const trackedVersionText = bp?.version ? text.betaPluginList.trackedVersion(bp.version, bp.version !== "latest") : "";
 				const incompatibleText = bp?.isIncompatible ? text.betaPluginList.incompatible : "";
 				pluginDescription.createDiv({
-					text: `${trackedVersionText}${incompatibleText}`,
+					text: `${trackedVersionText}${this.createReleaseChannelText(bp)}${incompatibleText}`,
 				});
 				if (isSecretMissing) {
 					pluginDescription.createDiv({
@@ -677,7 +692,7 @@ export class BratSettingsTab extends PluginSettingTab {
 		const trackedVersionText = trackedPlugin?.version ? text.trackedVersion(trackedPlugin.version, trackedPlugin.version !== "latest") : "";
 		const incompatibleText = trackedPlugin?.isIncompatible ? text.incompatible : "";
 		pluginDescription.createDiv({
-			text: `${trackedVersionText}${incompatibleText}`,
+			text: `${trackedVersionText}${this.createReleaseChannelText(trackedPlugin)}${incompatibleText}`,
 		});
 		if (isSecretMissing) {
 			pluginDescription.createDiv({
@@ -689,6 +704,13 @@ export class BratSettingsTab extends PluginSettingTab {
 		return pluginDescription;
 	}
 
+	/** Shows a plugin's own release type. Plugins that follow the global setting show nothing */
+	private createReleaseChannelText(trackedPlugin?: PluginVersion): string {
+		if (!trackedPlugin?.releaseChannel || (trackedPlugin.version && trackedPlugin.version !== "latest")) return "";
+		const text = getTranslations().settings.betaPluginList;
+		return trackedPlugin.releaseChannel === "stable" ? text.stableOnly : text.includesBeta;
+	}
+
 	private createTrackedPluginDescriptionText(trackedPlugin?: PluginVersion): string {
 		const text = getTranslations().settings.betaPluginList;
 		const trackedVersionText = trackedPlugin?.version ? text.trackedVersion(trackedPlugin.version, trackedPlugin.version !== "latest") : "";
@@ -696,7 +718,7 @@ export class BratSettingsTab extends PluginSettingTab {
 		const secretName = trackedPlugin?.tokenName || "";
 		const secretValue = secretName ? this.plugin.app.secretStorage.getSecret(secretName) : "";
 		const secretText = secretName && !secretValue ? text.secretMissing(secretName) : "";
-		return `${trackedVersionText}${incompatibleText}${secretText}`.trim();
+		return `${trackedVersionText}${this.createReleaseChannelText(trackedPlugin)}${incompatibleText}${secretText}`.trim();
 	}
 
 	private renderTrackedPluginSetting(setting: Setting, repository: string, trackedPlugin?: PluginVersion): void {
