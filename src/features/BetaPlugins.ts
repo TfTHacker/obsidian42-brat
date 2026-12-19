@@ -9,6 +9,7 @@ import {
 	addBetaPluginToList,
 	existBetaPluginInList,
 	getPluginReleaseChannel,
+	type ReceivedBeta,
 	type ReleaseChannel,
 	updatePluginMinimumReleaseAge,
 	updatePluginReleaseChannel,
@@ -86,6 +87,40 @@ const isNewerVersion = (a: string | undefined, b: string): boolean => {
 	const versionA = semverCoerce(a, { includePrerelease: true, loose: true });
 	const versionB = semverCoerce(b, { includePrerelease: true, loose: true });
 	return Boolean(versionA && versionB && compareVersions(versionA.version, versionB.version) === 1);
+};
+
+/** Compares like validateRepository does: a tag can look different from the version in the manifest */
+const isSameVersion = (tag: string, version: string): boolean => {
+	const tagVersion = semverCoerce(tag, { includePrerelease: true, loose: true });
+	const manifestVersion = semverCoerce(version, { includePrerelease: true, loose: true });
+	if (!tagVersion) return true; // a tag like "nightly" says nothing about the version
+	return manifestVersion ? compareVersions(tagVersion.version, manifestVersion.version) === 0 : tag === version;
+};
+
+/** Where a plugin with the release type "betaUntilStable" stands */
+interface BetaPeriod {
+	newestRelease: Release | null;
+	hasEnded: boolean;
+	receivedBeta?: ReceivedBeta;
+	isFollowUp: boolean; // the release to install came out after the received beta, and is not for an older version
+}
+
+/**
+ * Versions like 1.2.3.4 and 1.2.3.5 count as the same number, and some are no numbers at all. Then the
+ * release dates decide whether a version replaces the received beta
+ *
+ * @returns true or false if that decides it, or undefined if the usual comparison is enough
+ */
+const replacesReceivedBeta = (
+	{ receivedBeta, isFollowUp }: BetaPeriod,
+	installedVersion: string | undefined,
+	newVersion: string,
+): boolean | undefined => {
+	if (!receivedBeta || installedVersion !== receivedBeta.version) return undefined;
+	if (isNewerVersion(newVersion, installedVersion) || isNewerVersion(installedVersion, newVersion)) return undefined;
+	// The same version can be installed again, but only a later release makes that necessary
+	if (newVersion === installedVersion && !isFollowUp) return undefined;
+	return isFollowUp;
 };
 
 /**
@@ -268,14 +303,7 @@ export default class BetaPlugins {
 				if (reportIssues) toastMessage(this.plugin, msg, noticeTimeout);
 				console.error(`BRAT: validateRepository ${error}`);
 
-				toastMessage(
-					this.plugin,
-					`${error.message} Consider adding a personal access token in BRAT settings for higher limits. See documentation for details.`,
-					20,
-					(): void => {
-						window.open("https://github.com/TfTHacker/obsidian42-brat/blob/main/BRAT-DEVELOPER-GUIDE.md#github-api-rate-limits");
-					},
-				);
+				this.reportRateLimit(error);
 
 				throw error;
 			}
@@ -438,20 +466,32 @@ export default class BetaPlugins {
 			// Don't report issues on the beta-manifest probe: most plugins have no beta
 			// manifest, so a failure here is expected and would produce a spurious toast
 			// on top of the regular-manifest attempt below.
-			const stableOnly = this.tracksStableReleasesOnly(repositoryPath, specifyVersion, releaseChannel);
+			const channel = releaseChannel ? toStoredChannel(releaseChannel) : getPluginReleaseChannel(this.plugin, repositoryPath);
 			const isRoutineCheck = updatePluginFiles && !forceReinstall;
 			const tracksLatest = specifyVersion === "" || specifyVersion === "latest";
+			const betaPeriod = tracksLatest && channel === "betaUntilStable" ? await this.checkBetaPeriod(repositoryPath, tokenValue) : undefined;
+			// If the newest release is stable, the betas before it are outdated
+			const isBetaOutdated = betaPeriod?.newestRelease?.prerelease === false;
+			const stableOnly = betaPeriod?.hasEnded || isBetaOutdated || this.tracksStableReleasesOnly(specifyVersion, channel);
 			const trackedPlugin = this.plugin.settings.pluginSubListFrozenVersion.find((p) => p.repo === repositoryPath);
 			const ownMinimumAge = minimumReleaseAgeDays ?? trackedPlugin?.minimumReleaseAgeDays;
 			const minimumAge = getMinimumReleaseAge(this.plugin, ownMinimumAge === "default" ? undefined : ownMinimumAge);
-			const ageCutoff = ignoreMinimumReleaseAge ? undefined : getReleaseAgeCutoff(minimumAge);
+			// Someone testing the next version wants its betas, and the stable release that follows, right away
+			const skipsMinimumAge = ignoreMinimumReleaseAge || betaPeriod?.hasEnded || betaPeriod?.newestRelease?.prerelease;
+			const ageCutoff = skipsMinimumAge ? undefined : getReleaseAgeCutoff(minimumAge);
 			// A specific version is the user's own choice, so it is only checked to ask about it
-			const publishedBefore = tracksLatest ? ageCutoff : undefined;
+			let publishedBefore = tracksLatest ? ageCutoff : undefined;
 
 			let primaryManifest = stableOnly
 				? null
 				: await this.validateRepository(repositoryPath, true, false, specifyVersion, tokenValue, false, publishedBefore);
 			const usingBetaManifest: boolean = !!primaryManifest;
+			// Only betas skip the minimum age, not a release that is used because the beta is broken
+			if (!usingBetaManifest && betaPeriod && !betaPeriod.hasEnded) {
+				betaPeriod.newestRelease = null; // so it is not remembered as received
+				betaPeriod.isFollowUp = false;
+				if (!ignoreMinimumReleaseAge) publishedBefore = getReleaseAgeCutoff(minimumAge);
+			}
 			// attempt to get manifest.json
 			if (!usingBetaManifest)
 				primaryManifest = await this.validateRepository(
@@ -688,13 +728,18 @@ export default class BetaPlugins {
 				// Never replace the installed version with an older one because newer ones are
 				// left out. Keep it until a suitable release catches up with it.
 				const installedVersion =
-					(stableOnly || publishedBefore) && isTracked ? await this.getInstalledVersion(primaryManifest.id) : undefined;
+					(stableOnly || publishedBefore || betaPeriod) && isTracked ? await this.getInstalledVersion(primaryManifest.id) : undefined;
 				if (
+					(betaPeriod && replacesReceivedBeta(betaPeriod, installedVersion, primaryManifest.version) === false) ||
 					isNewerVersion(installedVersion, primaryManifest.version) ||
 					(publishedBefore &&
 						(await this.isTooNewToCompare(repositoryPath, installedVersion, primaryManifest.version, publishedBefore, tokenValue)))
 				) {
-					const allowed = publishedBefore ? `release that is at least ${minimumAge} days old` : "stable release";
+					const allowed = publishedBefore
+						? `release that is at least ${minimumAge} days old`
+						: stableOnly
+							? "stable release"
+							: "usable release";
 					return await keepInstalledVersion(
 						`${repositoryPath}\nVersion ${installedVersion} is newer than the latest ${allowed} (${primaryManifest.version}), so it stays installed until a newer one is available.`,
 					);
@@ -771,6 +816,7 @@ export default class BetaPlugins {
 					secretName, // Store secret name in settings
 				);
 				saveReleaseChoices();
+				if (betaPeriod) await this.updateBetaPeriod(repositoryPath, betaPeriod, primaryManifest.version);
 				if (enableAfterInstall) {
 					const { plugins } = this.plugin.app;
 					const pluginTargetFolderPath = normalizePath(`${plugins.getPluginFolder()}/${primaryManifest.id}`);
@@ -842,7 +888,8 @@ export default class BetaPlugins {
 					loose: true,
 				});
 				const hasNewerRemote =
-					localVersion && remoteVersion
+					(betaPeriod && replacesReceivedBeta(betaPeriod, localManifestJson.version, primaryManifest.version)) ??
+					(localVersion && remoteVersion
 						? compareVersions(localVersion.version, remoteVersion.version) === -1
 						: localManifestJson.version !== primaryManifest.version &&
 							!(
@@ -854,7 +901,7 @@ export default class BetaPlugins {
 									publishedBefore,
 									tokenValue,
 								))
-							);
+							));
 
 				if (hasNewerRemote) {
 					// Remote version is higher, update
@@ -876,6 +923,8 @@ export default class BetaPlugins {
 						return false;
 					}
 					await this.writeReleaseFilesToPluginFolder(primaryManifest.id, releaseFiles);
+					// Before the reload, as BRAT can update itself
+					if (betaPeriod) await this.updateBetaPeriod(repositoryPath, betaPeriod, primaryManifest.version);
 					await this.plugin.app.plugins.loadManifests();
 					await this.reloadPlugin(primaryManifest.id);
 					const msg = `${primaryManifest.id}\nPlugin has been updated from version ${localManifestJson.version} to ${primaryManifest.version}. `;
@@ -887,6 +936,10 @@ export default class BetaPlugins {
 					});
 					return true;
 				}
+
+				// The installed beta can become the stable release without a new version
+				if (betaPeriod && !seeIfUpdatedOnly && localManifestJson.version === primaryManifest.version)
+					await this.updateBetaPeriod(repositoryPath, betaPeriod, primaryManifest.version);
 
 				if (reportIfNotUpdated) {
 					const ageText = publishedBefore ? ` that is at least ${minimumAge} days old` : "";
@@ -989,16 +1042,80 @@ export default class BetaPlugins {
 		}
 	}
 
+	private reportRateLimit(error: GHRateLimitError): void {
+		toastMessage(
+			this.plugin,
+			`${error.message} Consider adding a personal access token in BRAT settings for higher limits. See documentation for details.`,
+			20,
+			(): void => {
+				window.open("https://github.com/TfTHacker/obsidian42-brat/blob/main/BRAT-DEVELOPER-GUIDE.md#github-api-rate-limits");
+			},
+		);
+	}
+
+	/**
+	 * Looks up where a plugin that gets betas until the next stable release stands. The period ends when
+	 * there is a stable release for the beta it received last, even if newer betas are out already
+	 */
+	private async checkBetaPeriod(repositoryPath: string, tokenValue: string): Promise<BetaPeriod> {
+		const grabNewest = async (includePrereleases: boolean): Promise<Release | null> =>
+			await grabReleaseFromRepository(
+				repositoryPath,
+				"latest",
+				includePrereleases,
+				this.plugin.settings.debuggingMode,
+				false,
+				tokenValue,
+				true,
+			);
+		try {
+			const newestRelease = await grabNewest(true);
+			const receivedBeta = this.plugin.settings.pluginSubListFrozenVersion.find((p) => p.repo === repositoryPath)?.receivedBeta;
+			if (!receivedBeta || !newestRelease) return { newestRelease, hasEnded: false, isFollowUp: false };
+
+			const isFollowUp = (release: Release): boolean =>
+				release.tag_name !== receivedBeta.tag &&
+				!isNewerVersion(receivedBeta.version, release.tag_name) &&
+				new Date(release.published_at) > new Date(receivedBeta.publishedAt);
+			const stableRelease = newestRelease.prerelease ? await grabNewest(false) : newestRelease;
+			// The beta itself can become the stable release
+			const hasEnded = stableRelease !== null && (stableRelease.tag_name === receivedBeta.tag || isFollowUp(stableRelease));
+			return { newestRelease, hasEnded, receivedBeta, isFollowUp: isFollowUp(hasEnded ? stableRelease : newestRelease) };
+		} catch (error) {
+			if (error instanceof GHRateLimitError) this.reportRateLimit(error);
+			throw error;
+		}
+	}
+
+	/**
+	 * Call this when a version is installed: remembers a beta, or switches to stable releases if the period ended
+	 */
+	private async updateBetaPeriod(repositoryPath: string, { newestRelease, hasEnded }: BetaPeriod, installedVersion: string): Promise<void> {
+		const trackedPlugin = this.plugin.settings.pluginSubListFrozenVersion.find((p) => p.repo === repositoryPath);
+		if (!trackedPlugin) return;
+		if (hasEnded) {
+			updatePluginReleaseChannel(this.plugin, repositoryPath, "stable");
+			const msg = `${repositoryPath}\nThe stable release ${installedVersion} is out, so this plugin now gets stable releases only.`;
+			await this.plugin.log(msg, true);
+			toastMessage(this.plugin, msg, 15);
+			return;
+		}
+		// If the newest beta could not be used, an older release was installed instead
+		if (!newestRelease?.prerelease || !isSameVersion(newestRelease.tag_name, installedVersion)) return;
+		const { receivedBeta } = trackedPlugin;
+		if (receivedBeta?.tag === newestRelease.tag_name && receivedBeta.version === installedVersion) return;
+		trackedPlugin.receivedBeta = { tag: newestRelease.tag_name, version: installedVersion, publishedAt: newestRelease.published_at };
+		await this.plugin.saveSettings();
+	}
+
 	/**
 	 * Whether only stable releases should be considered for a plugin
 	 *
-	 * @param repositoryPath - path to the GitHub repository
 	 * @param specifyVersion - the requested version. A specific version is always allowed, even a pre-release
-	 * @param releaseChannel - the channel being set, if any. Otherwise the stored choice is used
+	 * @param channel - the plugin's release channel, or undefined to follow the global setting
 	 */
-	private tracksStableReleasesOnly(repositoryPath: string, specifyVersion: string, releaseChannel?: ReleaseChannel | "default"): boolean {
+	private tracksStableReleasesOnly(specifyVersion: string, channel?: ReleaseChannel): boolean {
 		if (specifyVersion !== "" && specifyVersion !== "latest") return false;
-		const channel = releaseChannel ? toStoredChannel(releaseChannel) : getPluginReleaseChannel(this.plugin, repositoryPath);
 		return channel ? channel === "stable" : this.plugin.settings.stableReleasesOnly;
 	}
 

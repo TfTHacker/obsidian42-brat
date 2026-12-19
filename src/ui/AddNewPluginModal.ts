@@ -368,6 +368,7 @@ export default class AddNewPluginModal extends Modal {
 						.addOption("default", text.version.releaseTypeDefault(this.plugin.settings.stableReleasesOnly))
 						.addOption("stable", text.version.releaseTypeStable)
 						.addOption("beta", text.version.releaseTypeBeta)
+						.addOption("betaUntilStable", text.version.releaseTypeBetaUntilStable)
 						.onChange((value) => {
 							this.releaseChannel = value as ReleaseChannel | "default";
 						});

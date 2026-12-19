@@ -8,8 +8,17 @@ export interface ThemeInforamtion {
 	minimumReleaseAgeDays?: number; // not set: follow the minimumReleaseAgeDays setting
 }
 
-/** Which releases a plugin that follows the latest version receives */
-export type ReleaseChannel = "stable" | "beta";
+/**
+ * Which releases a plugin that follows the latest version receives.
+ * "betaUntilStable" becomes "stable" once the stable release of a received beta is installed
+ */
+export type ReleaseChannel = "stable" | "beta" | "betaUntilStable";
+
+export interface ReceivedBeta {
+	tag: string;
+	version: string; // from the manifest, which can differ from the tag
+	publishedAt: string;
+}
 
 export interface PluginVersion {
 	repo: string; // path to the GitHub repository
@@ -20,6 +29,7 @@ export interface PluginVersion {
 	tokenName?: string; // name of secret in SecretStorage for per-repo token
 	isIncompatible?: boolean; // if the plugin is incompatible
 	releaseChannel?: ReleaseChannel; // not set: follow the stableReleasesOnly setting
+	receivedBeta?: ReceivedBeta; // for "betaUntilStable": the beta received last. Its stable release ends the period
 	minimumReleaseAgeDays?: number; // not set: follow the minimumReleaseAgeDays setting
 }
 
@@ -99,6 +109,11 @@ export function addBetaPluginToList(
 			token: undefined, // Don't store token in settings
 			tokenName: secretName || existingFrozenPlugin.tokenName,
 			isIncompatible: isIncompatible || undefined,
+			// Choosing a specific version ends the wait for the stable release of an earlier beta
+			receivedBeta:
+				!specifyVersion || specifyVersion === "latest"
+					? existingFrozenPlugin.receivedBeta
+					: undefined,
 		});
 	} else {
 		plugin.settings.pluginSubListFrozenVersion.unshift({
@@ -195,6 +210,7 @@ export function updatePluginReleaseChannel(
 		(p) => p.repo === repositoryPath,
 	);
 	if (trackedPlugin) {
+		if (trackedPlugin.releaseChannel !== releaseChannel) trackedPlugin.receivedBeta = undefined;
 		trackedPlugin.releaseChannel = releaseChannel;
 		void plugin.saveSettings();
 	}

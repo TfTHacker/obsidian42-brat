@@ -99,6 +99,7 @@ export const de = {
 				` Verfolgte Version: ${version === "latest" ? "neueste Version" : version} ${frozen ? "(fixiert)" : ""}`,
 			stableOnly: " (nur stabile Versionen)",
 			includesBeta: " (mit Beta-Versionen)",
+			betaUntilStable: " (Betas bis zur nächsten stabilen Version)",
 			incompatible: " (inkompatibel)",
 			secretMissing: (secretName: string): string => ` Secret nicht definiert oder leer: ${secretName}`,
 			secretMissingTitle:
@@ -170,10 +171,12 @@ export const de = {
 			latestVersion: "Neueste Version",
 			prereleaseSuffix: "(Vorabversion)",
 			releaseTypeName: "Versionstyp",
-			releaseTypeDesc: "Lege fest, ob dieses Plugin auch Beta-Versionen erhält.",
+			releaseTypeDesc:
+				"Lege fest, ob dieses Plugin auch Beta-Versionen erhält. Um die nächste Version auszuprobieren, erhalte Betas sofort bis zu ihrer stabilen Version, danach wieder nur stabile Versionen.",
 			releaseTypeDefault: (stableOnly: boolean): string => `Standard (${stableOnly ? "nur stabile Versionen" : "mit Beta-Versionen"})`,
 			releaseTypeStable: "Nur stabile Versionen",
 			releaseTypeBeta: "Beta-Versionen einschließen",
+			releaseTypeBetaUntilStable: "Betas bis zur nächsten stabilen Version",
 			useLatestName: "Immer die neueste Version verwenden",
 			useLatestDesc:
 				"Hält dieses Plugin auf der neuesten Version und aktualisiert es automatisch. Deaktivieren, um eine bestimmte Version aus der Liste festzulegen.",

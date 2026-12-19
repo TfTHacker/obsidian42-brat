@@ -758,7 +758,7 @@ export class BratSettingsTab extends PluginSettingTab {
 	private createReleaseChannelText(trackedPlugin?: PluginVersion): string {
 		if (!trackedPlugin?.releaseChannel || (trackedPlugin.version && trackedPlugin.version !== "latest")) return "";
 		const text = getTranslations().settings.betaPluginList;
-		return trackedPlugin.releaseChannel === "stable" ? text.stableOnly : text.includesBeta;
+		return { stable: text.stableOnly, beta: text.includesBeta, betaUntilStable: text.betaUntilStable }[trackedPlugin.releaseChannel];
 	}
 
 	private createTrackedPluginDescriptionText(trackedPlugin?: PluginVersion): string {

@@ -94,6 +94,7 @@ export const en = {
 			trackedVersion: (version: string, frozen: boolean): string => ` Tracked version: ${version} ${frozen ? "(frozen)" : ""}`,
 			stableOnly: " (stable releases only)",
 			includesBeta: " (includes beta versions)",
+			betaUntilStable: " (betas until the next stable release)",
 			incompatible: " (incompatible)",
 			secretMissing: (secretName: string): string => ` Secret not defined or empty: ${secretName}`,
 			secretMissingTitle: "Token name configured but secret is missing. Add the secret or update the plugin configuration.",
@@ -163,10 +164,12 @@ export const en = {
 			latestVersion: "Latest version",
 			prereleaseSuffix: "(Prerelease)",
 			releaseTypeName: "Release type",
-			releaseTypeDesc: "Choose whether this plugin also receives beta versions.",
+			releaseTypeDesc:
+				"Choose whether this plugin also receives beta versions. To try out the next version, get betas right away until its stable release, then only stable releases again.",
 			releaseTypeDefault: (stableOnly: boolean): string => `Default (${stableOnly ? "stable only" : "include beta versions"})`,
 			releaseTypeStable: "Stable only",
 			releaseTypeBeta: "Include beta versions",
+			releaseTypeBetaUntilStable: "Betas until the next stable release",
 			useLatestName: "Always use the latest version",
 			useLatestDesc:
 				"Keep this plugin on its newest release and update it automatically. Turn this off to pin a specific version from the list.",

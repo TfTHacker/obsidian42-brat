@@ -97,6 +97,7 @@ export const ja = {
 				` 追跡中のバージョン：${version === "latest" ? "最新バージョン" : version}${frozen ? "（固定）" : ""}`,
 			stableOnly: "（安定版のみ）",
 			includesBeta: "（ベータ版を含む）",
+			betaUntilStable: "（次の安定版までベータ版）",
 			incompatible: "（互換性なし）",
 			secretMissing: (secretName: string): string => ` シークレットが未定義または空です：${secretName}`,
 			secretMissingTitle:
@@ -168,10 +169,12 @@ export const ja = {
 			latestVersion: "最新バージョン",
 			prereleaseSuffix: "（プレリリース）",
 			releaseTypeName: "リリースの種類",
-			releaseTypeDesc: "このプラグインでベータ版も受け取るかどうかを選択します。",
+			releaseTypeDesc:
+				"このプラグインでベータ版も受け取るかどうかを選択します。次のバージョンを試すには、安定版が出るまでベータ版をすぐに受け取り、その後は安定版のみに戻す設定を選べます。",
 			releaseTypeDefault: (stableOnly: boolean): string => `既定（${stableOnly ? "安定版のみ" : "ベータ版を含む"}）`,
 			releaseTypeStable: "安定版のみ",
 			releaseTypeBeta: "ベータ版を含む",
+			releaseTypeBetaUntilStable: "次の安定版までベータ版",
 			useLatestName: "常に最新バージョンを使用",
 			useLatestDesc: "このプラグインを最新リリースに保ち、自動的に更新します。オフにすると、一覧から特定のバージョンを固定できます。",
 		},
