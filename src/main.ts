@@ -58,14 +58,14 @@ export default class BratPlugin extends Plugin {
 						// checks running against a dead plugin instance.
 						this.registerInterval(
 							window.setTimeout(() => {
-								void this.betaPlugins.checkForPluginUpdatesAndInstallUpdates(false);
+								void this.betaPlugins.checkForPluginUpdatesAndInstallUpdates(false, false, "startup");
 							}, 60000),
 						);
 					}
 					if (this.settings.updateThemesAtStartup) {
 						this.registerInterval(
 							window.setTimeout(() => {
-								void themesCheckAndUpdates(this, false);
+								void themesCheckAndUpdates(this, false, "startup");
 							}, 120000),
 						);
 					}

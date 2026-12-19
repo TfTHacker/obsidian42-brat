@@ -114,9 +114,41 @@ export const de = {
 			confirmRemoval: "Zum Bestätigen erneut klicken",
 			copyThemeIdentifier: "Theme-Kennung kopieren",
 		},
+		pauseUpdates: {
+			pause: "Updates pausieren",
+			changePause: "Updates pausiert: ändern",
+			isPaused: "Updates sind pausiert",
+			paused: " (Updates pausiert)",
+		},
 		copyIdentifier: {
 			copied: (identifier: string): string => `Kopiert: ${identifier}`,
 			failed: "Kennung konnte nicht kopiert werden. Bitte prüfe die Clipboard-Berechtigungen.",
+		},
+	},
+	pauseUpdatesModal: {
+		title: (repository: string): string => `Updates pausieren: ${repository}`,
+		pause: {
+			name: "Updates pausieren",
+			desc: "BRAT aktualisiert diesen Eintrag nicht mehr, bis du die Pause beendest.",
+		},
+		exceptionsHeading: "Weiterhin erlauben",
+		exceptions: {
+			startup: {
+				name: "Prüfung beim Start",
+				desc: "Aktualisieren, wenn BRAT beim Start nach Updates sucht.",
+			},
+			updateAll: {
+				name: "Alle aktualisieren",
+				desc: "Einbeziehen, wenn du einen Befehl zum Aktualisieren aller Einträge ausführst.",
+			},
+			manual: {
+				name: "Manuell aktualisieren",
+				desc: "Die Schaltfläche zum Aktualisieren und die Befehle zum Aktualisieren oder Neuinstallieren eines einzelnen Plugins bleiben verfügbar.",
+			},
+			notices: {
+				name: "Hinweise",
+				desc: "Über neue Versionen informieren, wenn nur nach Updates gesucht wird, und wenn das Plugin in den Community-Store aufgenommen wird.",
+			},
 		},
 	},
 	addBetaPluginModal: {

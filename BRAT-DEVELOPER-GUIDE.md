@@ -127,12 +127,14 @@ Use this list to manage repositories you added through the command **"add a beta
   - a **frozen** version.
 - A frozen version means BRAT tracks one specific release tag for that repository.
 - Click the **edit** button next to a plugin to change the tracked version and related settings.
+- Click the **pause** button next to a plugin to stop its updates for a while, for example when a new version is broken. While it is paused you can still allow single things: the check at startup, the update-all command, updating by hand (allowed by default) and notices.
 - Click the red **X** button next to a plugin to remove it from BRAT tracking.
 
 ### Beta theme list
 
 Use this list to manage beta themes tracked by BRAT.
 
+- Click the **pause** button next to a theme to stop its updates. You can still allow the check at startup or the update-all command.
 - Click the red **X** button next to a theme to remove it from BRAT tracking.
 
 > [!NOTE]

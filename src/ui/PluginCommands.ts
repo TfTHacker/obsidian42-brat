@@ -4,6 +4,7 @@ import type { GraduatedPlugin } from "../features/BetaPlugins";
 import type { CommunityPlugin, CommunityTheme } from "../features/githubUtils";
 import { grabCommmunityPluginList, grabCommmunityThemesList } from "../features/githubUtils";
 import { themesCheckAndUpdates } from "../features/themes";
+import { isAllowedByPause } from "../features/updatePause";
 import type BratPlugin from "../main";
 import { toastMessage } from "../utils/notifications";
 import AddNewTheme from "./AddNewTheme";
@@ -60,6 +61,7 @@ export default class PluginCommands {
 						const frozen = frozenVersions.get(repo);
 						return !frozen?.version || frozen.version === "latest";
 					})
+					.filter((repo) => isAllowedByPause(this.plugin, "plugin", repo, "manual"))
 					.map((repo) => {
 						return {
 							display: repo,
@@ -90,7 +92,7 @@ export default class PluginCommands {
 					this.plugin.settings.pluginSubListFrozenVersion.filter((f) => f.version && f.version !== "latest").map((f) => f.repo),
 				);
 				const pluginList: SuggesterItem[] = Object.values(this.plugin.settings.pluginList)
-					.filter((f) => !frozenVersionRepos.has(f))
+					.filter((f) => !frozenVersionRepos.has(f) && isAllowedByPause(this.plugin, "plugin", f, "manual"))
 					.map((m) => {
 						return { display: m, info: m };
 					});
@@ -328,7 +330,12 @@ export default class PluginCommands {
 					toastMessage(this.plugin, "No graduated plugins found. All BRAT plugins are still in beta.", 5);
 					return;
 				}
-				const pluginList: SuggesterItem[] = graduated.map((p: GraduatedPlugin) => ({
+				const updatable = graduated.filter((p: GraduatedPlugin) => isAllowedByPause(this.plugin, "plugin", p.repo, "manual"));
+				if (updatable.length === 0) {
+					toastMessage(this.plugin, "Updates are paused for all graduated plugins.", 5);
+					return;
+				}
+				const pluginList: SuggesterItem[] = updatable.map((p: GraduatedPlugin) => ({
 					display: `${p.repo} (installed: ${p.installedVersion} → stable: ${p.stableVersion})`,
 					info: p.repo,
 				}));

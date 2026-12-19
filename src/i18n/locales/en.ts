@@ -108,9 +108,41 @@ export const en = {
 			confirmRemoval: "Click once more to confirm removal",
 			copyThemeIdentifier: "Copy theme identifier",
 		},
+		pauseUpdates: {
+			pause: "Pause updates",
+			changePause: "Updates paused: change",
+			isPaused: "Updates are paused",
+			paused: " (updates paused)",
+		},
 		copyIdentifier: {
 			copied: (identifier: string): string => `Copied: ${identifier}`,
 			failed: "Failed to copy identifier. Check clipboard permissions.",
+		},
+	},
+	pauseUpdatesModal: {
+		title: (repository: string): string => `Pause updates: ${repository}`,
+		pause: {
+			name: "Pause updates",
+			desc: "BRAT stops updating this until you turn the pause off.",
+		},
+		exceptionsHeading: "Still allow",
+		exceptions: {
+			startup: {
+				name: "Startup check",
+				desc: "Update it when BRAT checks for updates at startup.",
+			},
+			updateAll: {
+				name: "Update all",
+				desc: "Include it when you run an update command for everything.",
+			},
+			manual: {
+				name: "Updating by hand",
+				desc: "Keep its update button and the commands to update or reinstall a single plugin.",
+			},
+			notices: {
+				name: "Notices",
+				desc: "Tell me about new versions when I only check for updates, and when it joins the community store.",
+			},
 		},
 	},
 	addBetaPluginModal: {

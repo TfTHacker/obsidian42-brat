@@ -13,12 +13,14 @@ import type {
 import { PluginSettingTab, requireApiVersion, SecretComponent as SecretComponentClass, Setting, SettingGroup } from "obsidian";
 import { type GitHubTokenInfo, validateGitHubToken } from "../features/githubUtils";
 import { themeDelete } from "../features/themes";
+import { getUpdatePause, isAllowedByPause } from "../features/updatePause";
 import { getTranslations } from "../i18n";
 import type BratPlugin from "../main";
-import type { Settings as BratPluginSettings, PluginVersion, ThemeInforamtion } from "../settings";
+import type { Settings as BratPluginSettings, PluginVersion, ThemeInforamtion, UpdatePause } from "../settings";
 import { toastMessage } from "../utils/notifications";
 import { createGitHubResourceLink, createLink } from "../utils/utils";
 import AddNewTheme from "./AddNewTheme";
+import PauseUpdatesModal from "./PauseUpdatesModal";
 
 type BratSettingsKey = Extract<keyof BratPluginSettings, string>;
 
@@ -265,7 +267,7 @@ export class BratSettingsTab extends PluginSettingTab {
 				const trackedVersionText = bp?.version ? text.betaPluginList.trackedVersion(bp.version, bp.version !== "latest") : "";
 				const incompatibleText = bp?.isIncompatible ? text.betaPluginList.incompatible : "";
 				pluginDescription.createDiv({
-					text: `${trackedVersionText}${incompatibleText}`,
+					text: `${trackedVersionText}${incompatibleText}${this.createPausedText("plugin", p)}`,
 				});
 				if (isSecretMissing) {
 					pluginDescription.createDiv({
@@ -300,15 +302,19 @@ export class BratSettingsTab extends PluginSettingTab {
 							// Token name configured but secret missing: make button red, disabled, and show informative tooltip
 							btn.setIcon("sync").setTooltip(text.betaPluginList.secretMissingTooltip(secretName)).setWarning().setDisabled(true);
 						} else {
+							const canUpdate = isAllowedByPause(this.plugin, "plugin", p, "manual");
 							btn
 								.setIcon("sync")
-								.setTooltip(text.betaPluginList.checkAndUpdatePlugin)
+								.setTooltip(canUpdate ? text.betaPluginList.checkAndUpdatePlugin : text.pauseUpdates.isPaused)
+								.setDisabled(!canUpdate)
 								.onClick(async () => {
 									await this.plugin.betaPlugins.updatePlugin(p, false, true, false, bp?.tokenName || "");
 								});
 						}
 					});
 				}
+
+				this.addPauseButton(pluginSettingContainer, "plugin", p, () => this.redisplay());
 
 				// Container for the edit and removal buttons
 				pluginSettingContainer
@@ -386,7 +392,7 @@ export class BratSettingsTab extends PluginSettingTab {
 
 		for (const bp of this.plugin.settings.themesList) {
 			betaThemeGroup.addSetting((themeSettingContainer) => {
-				themeSettingContainer.setName(createGitHubResourceLink(bp.repo));
+				themeSettingContainer.setName(createGitHubResourceLink(bp.repo)).setDesc(this.createPausedText("theme", bp.repo).trim());
 
 				const containerElement = themeSettingContainer.settingEl;
 				containerElement.addClass("brat-theme-item");
@@ -403,6 +409,8 @@ export class BratSettingsTab extends PluginSettingTab {
 							await this.copyRepoIdentifier(bp.repo);
 						});
 				});
+
+				this.addPauseButton(themeSettingContainer, "theme", bp.repo, () => this.redisplay());
 
 				themeSettingContainer.addButton((btn: ButtonComponent) => {
 					btn
@@ -595,7 +603,7 @@ export class BratSettingsTab extends PluginSettingTab {
 					const trackedPlugin = frozenVersions.get(repository);
 					return {
 						name: repository,
-						desc: this.createTrackedPluginDescriptionText(trackedPlugin),
+						desc: this.createTrackedPluginDescriptionText(repository, trackedPlugin),
 						render: (setting: Setting) => {
 							this.renderTrackedPluginSetting(setting, repository, trackedPlugin);
 						},
@@ -622,6 +630,7 @@ export class BratSettingsTab extends PluginSettingTab {
 			},
 			items: this.plugin.settings.themesList.map((theme) => ({
 				name: theme.repo,
+				desc: this.createPausedText("theme", theme.repo).trim(),
 				render: (setting) => {
 					this.renderTrackedThemeSetting(setting, theme);
 				},
@@ -667,7 +676,32 @@ export class BratSettingsTab extends PluginSettingTab {
 		return fragment;
 	}
 
-	private createTrackedPluginDescriptionFragment(trackedPlugin?: PluginVersion): DocumentFragment {
+	/** Marks an item whose updates are paused. Empty for all others */
+	private createPausedText(type: UpdatePause["type"], repo: string): string {
+		return getUpdatePause(this.plugin, type, repo) ? getTranslations().settings.pauseUpdates.paused : "";
+	}
+
+	private addPauseButton(setting: Setting, type: UpdatePause["type"], repo: string, refresh: () => void): void {
+		const text = getTranslations().settings.pauseUpdates;
+		const isPaused = Boolean(getUpdatePause(this.plugin, type, repo));
+		setting.addButton((btn: ButtonComponent) => {
+			btn
+				.setIcon(isPaused ? "play" : "pause")
+				.setTooltip(isPaused ? text.changePause : text.pause)
+				.onClick(() => {
+					new PauseUpdatesModal(this.plugin, type, repo, refresh).open();
+				});
+		});
+	}
+
+	/** Redraws the settings on Obsidian versions without setting definitions, keeping the scroll position */
+	private redisplay(): void {
+		const { scrollTop } = this.containerEl;
+		this.display();
+		this.containerEl.scrollTop = scrollTop;
+	}
+
+	private createTrackedPluginDescriptionFragment(repository: string, trackedPlugin?: PluginVersion): DocumentFragment {
 		const text = getTranslations().settings.betaPluginList;
 		const secretName = trackedPlugin?.tokenName || "";
 		const secretValue = secretName ? this.plugin.app.secretStorage.getSecret(secretName) : "";
@@ -677,7 +711,7 @@ export class BratSettingsTab extends PluginSettingTab {
 		const trackedVersionText = trackedPlugin?.version ? text.trackedVersion(trackedPlugin.version, trackedPlugin.version !== "latest") : "";
 		const incompatibleText = trackedPlugin?.isIncompatible ? text.incompatible : "";
 		pluginDescription.createDiv({
-			text: `${trackedVersionText}${incompatibleText}`,
+			text: `${trackedVersionText}${incompatibleText}${this.createPausedText("plugin", repository)}`,
 		});
 		if (isSecretMissing) {
 			pluginDescription.createDiv({
@@ -689,14 +723,14 @@ export class BratSettingsTab extends PluginSettingTab {
 		return pluginDescription;
 	}
 
-	private createTrackedPluginDescriptionText(trackedPlugin?: PluginVersion): string {
+	private createTrackedPluginDescriptionText(repository: string, trackedPlugin?: PluginVersion): string {
 		const text = getTranslations().settings.betaPluginList;
 		const trackedVersionText = trackedPlugin?.version ? text.trackedVersion(trackedPlugin.version, trackedPlugin.version !== "latest") : "";
 		const incompatibleText = trackedPlugin?.isIncompatible ? text.incompatible : "";
 		const secretName = trackedPlugin?.tokenName || "";
 		const secretValue = secretName ? this.plugin.app.secretStorage.getSecret(secretName) : "";
 		const secretText = secretName && !secretValue ? text.secretMissing(secretName) : "";
-		return `${trackedVersionText}${incompatibleText}${secretText}`.trim();
+		return `${trackedVersionText}${incompatibleText}${this.createPausedText("plugin", repository)}${secretText}`.trim();
 	}
 
 	private renderTrackedPluginSetting(setting: Setting, repository: string, trackedPlugin?: PluginVersion): void {
@@ -705,7 +739,7 @@ export class BratSettingsTab extends PluginSettingTab {
 		const secretValue = secretName ? this.plugin.app.secretStorage.getSecret(secretName) : "";
 		const isSecretMissing = Boolean(secretName && !secretValue);
 
-		setting.setName(createGitHubResourceLink(repository)).setDesc(this.createTrackedPluginDescriptionFragment(trackedPlugin));
+		setting.setName(createGitHubResourceLink(repository)).setDesc(this.createTrackedPluginDescriptionFragment(repository, trackedPlugin));
 		setting.settingEl.addClass("brat-plugin-item");
 
 		setting.addExtraButton((btn: ExtraButtonComponent) => {
@@ -722,15 +756,19 @@ export class BratSettingsTab extends PluginSettingTab {
 				if (isSecretMissing) {
 					btn.setIcon("sync").setTooltip(text.secretMissingTooltip(secretName)).setWarning().setDisabled(true);
 				} else {
+					const canUpdate = isAllowedByPause(this.plugin, "plugin", repository, "manual");
 					btn
 						.setIcon("sync")
-						.setTooltip(text.checkAndUpdatePlugin)
+						.setTooltip(canUpdate ? text.checkAndUpdatePlugin : getTranslations().settings.pauseUpdates.isPaused)
+						.setDisabled(!canUpdate)
 						.onClick(async () => {
 							await this.plugin.betaPlugins.updatePlugin(repository, false, true, false, trackedPlugin?.tokenName || "");
 						});
 				}
 			});
 		}
+
+		this.addPauseButton(setting, "plugin", repository, () => this.update());
 
 		setting.addButton((btn: ButtonComponent) => {
 			btn.setIcon("edit").setTooltip(text.changeVersionAndUpdateSettings);
@@ -769,7 +807,7 @@ export class BratSettingsTab extends PluginSettingTab {
 
 	private renderTrackedThemeSetting(setting: Setting, theme: ThemeInforamtion): void {
 		const text = getTranslations().settings.betaThemeList;
-		setting.setName(createGitHubResourceLink(theme.repo));
+		setting.setName(createGitHubResourceLink(theme.repo)).setDesc(this.createPausedText("theme", theme.repo).trim());
 		setting.settingEl.addClass("brat-theme-item");
 		setting.addExtraButton((btn: ExtraButtonComponent) => {
 			btn
@@ -779,6 +817,8 @@ export class BratSettingsTab extends PluginSettingTab {
 					await this.copyRepoIdentifier(theme.repo);
 				});
 		});
+
+		this.addPauseButton(setting, "theme", theme.repo, () => this.update());
 
 		setting.addButton((btn: ButtonComponent) => {
 			btn
