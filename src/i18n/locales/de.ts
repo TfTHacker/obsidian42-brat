@@ -114,6 +114,10 @@ export const de = {
 			confirmRemoval: "Zum Bestätigen erneut klicken",
 			copyThemeIdentifier: "Theme-Kennung kopieren",
 		},
+		longLists: {
+			showAll: (count: number): string => `Alle ${count} anzeigen`,
+			showFewer: "Weniger anzeigen",
+		},
 		copyIdentifier: {
 			copied: (identifier: string): string => `Kopiert: ${identifier}`,
 			failed: "Kennung konnte nicht kopiert werden. Bitte prüfe die Clipboard-Berechtigungen.",

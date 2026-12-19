@@ -109,6 +109,10 @@ export const zhCn = {
 			confirmRemoval: "再次点击确认移除",
 			copyThemeIdentifier: "复制主题标识符",
 		},
+		longLists: {
+			showAll: (count: number): string => `显示全部 ${count} 项`,
+			showFewer: "收起",
+		},
 		copyIdentifier: {
 			copied: (identifier: string): string => `已复制：${identifier}`,
 			failed: "复制标识符失败，请检查剪贴板权限。",

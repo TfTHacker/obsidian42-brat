@@ -108,6 +108,10 @@ export const en = {
 			confirmRemoval: "Click once more to confirm removal",
 			copyThemeIdentifier: "Copy theme identifier",
 		},
+		longLists: {
+			showAll: (count: number): string => `Show all ${count}`,
+			showFewer: "Show fewer",
+		},
 		copyIdentifier: {
 			copied: (identifier: string): string => `Copied: ${identifier}`,
 			failed: "Failed to copy identifier. Check clipboard permissions.",

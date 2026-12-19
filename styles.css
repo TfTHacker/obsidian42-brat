@@ -201,3 +201,49 @@
 .brat-promotional-links-coffee {
   padding-left: 10px;
 }
+
+/* Buttons at the top of the settings that scroll to a section: one row, scrolls sideways if too narrow */
+.brat-section-links {
+  --setting-items-padding-y: 8px;
+}
+
+.brat-section-links .setting-item-info {
+  display: none;
+}
+
+.brat-section-links .setting-item-control {
+  flex: 1 1 auto;
+  flex-flow: row nowrap;
+  justify-content: flex-start;
+  gap: 6px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+/* The repeated class outweighs Obsidian's full-width buttons on phones */
+.setting-item.brat-section-links.brat-section-links .setting-item-control button:not(.clickable-icon) {
+  flex: 0 0 auto;
+  width: auto;
+  padding: 0 8px;
+  font-size: var(--font-ui-smaller);
+}
+
+/* Long lists are folded, except while their filter is in use */
+.setting-group:not(:has(input[type="search"]:not(:placeholder-shown))) .brat-folded-list .brat-foldable-row {
+  display: none;
+}
+
+.setting-group:has(input[type="search"]:not(:placeholder-shown)) .brat-fold-toggle,
+.setting-group:not(:has(.brat-foldable-row)) .brat-fold-toggle {
+  display: none;
+}
+
+.brat-fold-toggle .setting-item-info {
+  display: none;
+}
+
+.brat-fold-toggle .setting-item-control {
+  flex: 1 1 auto;
+  justify-content: center;
+}

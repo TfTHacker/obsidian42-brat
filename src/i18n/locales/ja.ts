@@ -112,6 +112,10 @@ export const ja = {
 			confirmRemoval: "もう一度クリックして削除を確認",
 			copyThemeIdentifier: "テーマ識別子をコピー",
 		},
+		longLists: {
+			showAll: (count: number): string => `${count} 件すべてを表示`,
+			showFewer: "一部のみ表示",
+		},
 		copyIdentifier: {
 			copied: (identifier: string): string => `コピーしました：${identifier}`,
 			failed: "識別子のコピーに失敗しました。クリップボードの権限を確認してください。",

@@ -22,10 +22,17 @@ import AddNewTheme from "./AddNewTheme";
 
 type BratSettingsKey = Extract<keyof BratPluginSettings, string>;
 
+/** Longer lists are folded: they show the first rows and a button for the rest. */
+const FOLDED_LIST_ROWS = 5;
+const FOLD_LISTS_LONGER_THAN = 7;
+
+type FoldableList = "plugins" | "themes";
+
 export class BratSettingsTab extends PluginSettingTab {
 	plugin: BratPlugin;
 	accessTokenSetting: SecretComponent | null = null;
 	accessTokenButton: ButtonComponent | null = null;
+	private readonly unfoldedLists = new Set<FoldableList>();
 
 	constructor(app: App, plugin: BratPlugin) {
 		super(app, plugin);
@@ -52,6 +59,11 @@ export class BratSettingsTab extends PluginSettingTab {
 		const text = getTranslations().settings;
 
 		return [
+			{
+				name: "",
+				searchable: false,
+				render: (setting: Setting) => this.renderSectionLinks(setting),
+			},
 			this.createPluginListDefinition(),
 			this.createThemeListDefinition(),
 			{
@@ -158,6 +170,8 @@ export class BratSettingsTab extends PluginSettingTab {
 		containerEl.addClass("brat-settings");
 		const text = getTranslations().settings;
 
+		this.renderSectionLinks(new Setting(containerEl));
+
 		const frozenVersions = new Map(this.plugin.settings.pluginSubListFrozenVersion.map((f) => [f.repo, f]));
 		const pluginContainers = new Map<string, { container: HTMLElement; pluginName: string }>();
 
@@ -193,7 +207,7 @@ export class BratSettingsTab extends PluginSettingTab {
 			});
 		});
 
-		for (const p of this.plugin.settings.pluginList) {
+		for (const [index, p] of this.plugin.settings.pluginList.entries()) {
 			const bp = frozenVersions.get(p);
 			betaPluginGroup.addSetting((pluginSettingContainer) => {
 				const secretName = bp?.tokenName || "";
@@ -219,6 +233,7 @@ export class BratSettingsTab extends PluginSettingTab {
 
 				const containerElement = pluginSettingContainer.settingEl;
 				containerElement.addClass("brat-plugin-item");
+				this.markFoldableRow(pluginSettingContainer, index, this.plugin.settings.pluginList.length, isSecretMissing);
 				pluginContainers.set(p, {
 					container: containerElement,
 					pluginName: p.toLowerCase(),
@@ -282,6 +297,7 @@ export class BratSettingsTab extends PluginSettingTab {
 									const { buttonEl } = btn;
 									const { parentElement } = buttonEl;
 									if (parentElement?.parentElement) {
+										this.unfoldForRemoval(containerElement.parentElement);
 										parentElement.parentElement.remove();
 										this.plugin.betaPlugins.deletePlugin(p);
 									}
@@ -289,6 +305,11 @@ export class BratSettingsTab extends PluginSettingTab {
 							});
 					});
 			});
+		}
+
+		const pluginCount = this.plugin.settings.pluginList.length;
+		if (pluginCount > FOLD_LISTS_LONGER_THAN) {
+			betaPluginGroup.addSetting((setting) => void this.renderFoldToggle(setting, "plugins", pluginCount));
 		}
 
 		const themeContainers = new Map<string, { container: HTMLElement; themeName: string }>();
@@ -324,12 +345,13 @@ export class BratSettingsTab extends PluginSettingTab {
 			});
 		});
 
-		for (const bp of this.plugin.settings.themesList) {
+		for (const [index, bp] of this.plugin.settings.themesList.entries()) {
 			betaThemeGroup.addSetting((themeSettingContainer) => {
 				themeSettingContainer.setName(createGitHubResourceLink(bp.repo));
 
 				const containerElement = themeSettingContainer.settingEl;
 				containerElement.addClass("brat-theme-item");
+				this.markFoldableRow(themeSettingContainer, index, this.plugin.settings.themesList.length);
 				themeContainers.set(bp.repo, {
 					container: containerElement,
 					themeName: bp.repo.toLowerCase(),
@@ -354,6 +376,7 @@ export class BratSettingsTab extends PluginSettingTab {
 								const { buttonEl } = btn;
 								const { parentElement } = buttonEl;
 								if (parentElement?.parentElement) {
+									this.unfoldForRemoval(containerElement.parentElement);
 									parentElement.parentElement.remove();
 									themeDelete(this.plugin, bp.repo);
 								}
@@ -361,6 +384,11 @@ export class BratSettingsTab extends PluginSettingTab {
 						});
 				});
 			});
+		}
+
+		const themeCount = this.plugin.settings.themesList.length;
+		if (themeCount > FOLD_LISTS_LONGER_THAN) {
+			betaThemeGroup.addSetting((setting) => void this.renderFoldToggle(setting, "themes", themeCount));
 		}
 
 		const generalGroup = new SettingGroup(containerEl).setHeading(text.general.heading);
@@ -602,16 +630,19 @@ export class BratSettingsTab extends PluginSettingTab {
 					// The "edit/remove" guidance only makes sense when there is at least one plugin.
 					() => (this.plugin.settings.pluginList.length ? this.createPluginListDescriptionFragment() : text.betaPluginList.emptyState),
 				),
-				...this.plugin.settings.pluginList.map((repository) => {
+				...this.plugin.settings.pluginList.map((repository, index, all) => {
 					const trackedPlugin = frozenVersions.get(repository);
 					return {
 						name: repository,
 						desc: this.createTrackedPluginDescriptionText(trackedPlugin),
 						render: (setting: Setting) => {
 							this.renderTrackedPluginSetting(setting, repository, trackedPlugin);
+							// A plugin that cannot update because of its token stays in view.
+							this.markFoldableRow(setting, index, all.length, this.isSecretMissing(trackedPlugin));
 						},
 					};
 				}),
+				...this.createFoldToggleDefinitions("plugins", this.plugin.settings.pluginList.length),
 			],
 		};
 	}
@@ -633,14 +664,98 @@ export class BratSettingsTab extends PluginSettingTab {
 					},
 					() => (this.plugin.settings.themesList.length ? "" : text.betaThemeList.emptyState),
 				),
-				...this.plugin.settings.themesList.map((theme) => ({
+				...this.plugin.settings.themesList.map((theme, index, all) => ({
 					name: theme.repo,
 					render: (setting: Setting) => {
 						this.renderTrackedThemeSetting(setting, theme);
+						this.markFoldableRow(setting, index, all.length);
 					},
 				})),
+				...this.createFoldToggleDefinitions("themes", this.plugin.settings.themesList.length),
 			],
 		};
+	}
+
+	/** A row of buttons that scroll to the sections of this tab. */
+	private renderSectionLinks(setting: Setting): void {
+		const text = getTranslations().settings;
+		const headings = [
+			text.betaPluginList.heading,
+			text.betaThemeList.heading,
+			text.general.heading,
+			text.monitoring.heading,
+			text.githubPersonalAccessToken.heading,
+		];
+
+		setting.setClass("brat-section-links");
+		for (const heading of headings) {
+			setting.addButton((btn: ButtonComponent) => {
+				btn.setButtonText(heading).onClick(() => {
+					const headingEls = Array.from(this.containerEl.querySelectorAll<HTMLElement>(".setting-item-heading"));
+					const target = headingEls.find((el) => el.textContent?.trim() === heading);
+					// On phones the title bar covers the top of the tab; the tab's own padding is the space it needs.
+					target?.setCssStyles({ scrollMarginTop: getComputedStyle(this.containerEl).paddingTop });
+					target?.scrollIntoView({ block: "start" });
+				});
+			});
+		}
+	}
+
+	/** Marks a row that is hidden while its list is folded. Rows are reused, so the class is also taken off again. */
+	private markFoldableRow(setting: Setting, index: number, listLength: number, alwaysShow = false): void {
+		const isFoldable = listLength > FOLD_LISTS_LONGER_THAN && index >= FOLDED_LIST_ROWS && !alwaysShow;
+		setting.settingEl.toggleClass("brat-foldable-row", isFoldable);
+	}
+
+	/** Last row of a long list: a button that shows all rows, or folds the list again. */
+	private renderFoldToggle(setting: Setting, list: FoldableList, listLength: number): () => void {
+		const text = getTranslations().settings.longLists;
+		const listEl = setting.settingEl.parentElement;
+		setting.setClass("brat-fold-toggle");
+		setting.addButton((btn: ButtonComponent) => {
+			const refresh = () => {
+				const isUnfolded = this.unfoldedLists.has(list);
+				listEl?.toggleClass("brat-folded-list", !isUnfolded);
+				btn.setButtonText(isUnfolded ? text.showFewer : text.showAll(listLength));
+			};
+			btn.onClick(() => {
+				if (!this.unfoldedLists.delete(list)) this.unfoldedLists.add(list);
+				refresh();
+				setting.settingEl.scrollIntoView({ block: "nearest" });
+			});
+			refresh();
+		});
+
+		// Obsidian's settings search flashes the row it jumps to. A folded row has to be unfolded first to be seen.
+		const observer = new MutationObserver(() => {
+			const row = listEl?.querySelector(".brat-foldable-row.is-flashing");
+			if (!row || this.unfoldedLists.has(list)) return;
+			setting.settingEl.querySelector("button")?.click();
+			row.scrollIntoView({ block: "center" });
+		});
+		if (listEl) observer.observe(listEl, { subtree: true, attributeFilter: ["class"] });
+		return () => observer.disconnect();
+	}
+
+	/** display() does not redraw after a removal, so show the whole list instead of a fold with an outdated count. */
+	private unfoldForRemoval(listEl: HTMLElement | null): void {
+		listEl?.removeClass("brat-folded-list");
+		listEl?.querySelector(".brat-fold-toggle")?.remove();
+	}
+
+	private createFoldToggleDefinitions(list: FoldableList, listLength: number): SettingGroupItem<BratSettingsKey>[] {
+		if (listLength <= FOLD_LISTS_LONGER_THAN) return [];
+		return [
+			{
+				name: "",
+				searchable: false,
+				render: (setting: Setting) => this.renderFoldToggle(setting, list, listLength),
+			},
+		];
+	}
+
+	private isSecretMissing(trackedPlugin?: PluginVersion): boolean {
+		return Boolean(trackedPlugin?.tokenName && !this.plugin.app.secretStorage.getSecret(trackedPlugin.tokenName));
 	}
 
 	/** First row of a list: a short description (or a note that the list is empty) and a labelled button to add to it. */
