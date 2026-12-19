@@ -19,6 +19,8 @@ import type { Settings as BratPluginSettings, PluginVersion, ThemeInforamtion } 
 import { toastMessage } from "../utils/notifications";
 import { createGitHubResourceLink, createLink } from "../utils/utils";
 import AddNewTheme from "./AddNewTheme";
+import { addReleaseAgeInput } from "./releaseAgeInput";
+import ThemeReleaseAgeModal from "./ThemeReleaseAgeModal";
 
 type BratSettingsKey = Extract<keyof BratPluginSettings, string>;
 
@@ -88,6 +90,13 @@ export class BratSettingsTab extends PluginSettingTab {
 						name: text.general.stableReleasesOnly.name,
 						desc: text.general.stableReleasesOnly.desc,
 						control: { type: "toggle", key: "stableReleasesOnly" },
+					},
+					{
+						name: getTranslations().releaseAge.name,
+						desc: getTranslations().releaseAge.globalDesc,
+						render: (setting) => {
+							this.renderReleaseAgeSetting(setting);
+						},
 					},
 					{
 						name: text.general.allowIncompatiblePlugins.name,
@@ -223,6 +232,10 @@ export class BratSettingsTab extends PluginSettingTab {
 				});
 			});
 
+		this.renderReleaseAgeSetting(
+			new Setting(containerEl).setName(getTranslations().releaseAge.name).setDesc(getTranslations().releaseAge.globalDesc),
+		);
+
 		new Setting(containerEl)
 			.setName(text.general.allowIncompatiblePlugins.name)
 			.setDesc(text.general.allowIncompatiblePlugins.desc)
@@ -280,7 +293,7 @@ export class BratSettingsTab extends PluginSettingTab {
 				const trackedVersionText = bp?.version ? text.betaPluginList.trackedVersion(bp.version, bp.version !== "latest") : "";
 				const incompatibleText = bp?.isIncompatible ? text.betaPluginList.incompatible : "";
 				pluginDescription.createDiv({
-					text: `${trackedVersionText}${this.createReleaseChannelText(bp)}${incompatibleText}`,
+					text: `${trackedVersionText}${this.createReleaseChannelText(bp)}${this.createPluginReleaseAgeText(bp)}${incompatibleText}`,
 				});
 				if (isSecretMissing) {
 					pluginDescription.createDiv({
@@ -401,7 +414,9 @@ export class BratSettingsTab extends PluginSettingTab {
 
 		for (const bp of this.plugin.settings.themesList) {
 			betaThemeGroup.addSetting((themeSettingContainer) => {
-				themeSettingContainer.setName(createGitHubResourceLink(bp.repo));
+				themeSettingContainer
+					.setName(createGitHubResourceLink(bp.repo))
+					.setDesc(this.createReleaseAgeText(bp.minimumReleaseAgeDays).trim());
 
 				const containerElement = themeSettingContainer.settingEl;
 				containerElement.addClass("brat-theme-item");
@@ -417,6 +432,12 @@ export class BratSettingsTab extends PluginSettingTab {
 						.onClick(async () => {
 							await this.copyRepoIdentifier(bp.repo);
 						});
+				});
+
+				this.addThemeReleaseAgeButton(themeSettingContainer, bp, () => {
+					const { scrollTop } = this.containerEl;
+					this.display();
+					this.containerEl.scrollTop = scrollTop;
 				});
 
 				themeSettingContainer.addButton((btn: ButtonComponent) => {
@@ -637,6 +658,7 @@ export class BratSettingsTab extends PluginSettingTab {
 			},
 			items: this.plugin.settings.themesList.map((theme) => ({
 				name: theme.repo,
+				desc: this.createReleaseAgeText(theme.minimumReleaseAgeDays).trim(),
 				render: (setting) => {
 					this.renderTrackedThemeSetting(setting, theme);
 				},
@@ -692,7 +714,7 @@ export class BratSettingsTab extends PluginSettingTab {
 		const trackedVersionText = trackedPlugin?.version ? text.trackedVersion(trackedPlugin.version, trackedPlugin.version !== "latest") : "";
 		const incompatibleText = trackedPlugin?.isIncompatible ? text.incompatible : "";
 		pluginDescription.createDiv({
-			text: `${trackedVersionText}${this.createReleaseChannelText(trackedPlugin)}${incompatibleText}`,
+			text: `${trackedVersionText}${this.createReleaseChannelText(trackedPlugin)}${this.createPluginReleaseAgeText(trackedPlugin)}${incompatibleText}`,
 		});
 		if (isSecretMissing) {
 			pluginDescription.createDiv({
@@ -702,6 +724,34 @@ export class BratSettingsTab extends PluginSettingTab {
 			});
 		}
 		return pluginDescription;
+	}
+
+	private renderReleaseAgeSetting(setting: Setting): void {
+		addReleaseAgeInput(setting, this.plugin.settings.minimumReleaseAgeDays, "0", (days) => {
+			this.plugin.settings.minimumReleaseAgeDays = days ?? 0;
+			void this.plugin.saveSettings();
+		});
+	}
+
+	/** Shows an item's own waiting period. Items that follow the global setting show nothing */
+	private createReleaseAgeText(days?: number): string {
+		return days === undefined ? "" : getTranslations().releaseAge.ownAge(days);
+	}
+
+	private createPluginReleaseAgeText(trackedPlugin?: PluginVersion): string {
+		const tracksLatest = !trackedPlugin?.version || trackedPlugin.version === "latest";
+		return tracksLatest ? this.createReleaseAgeText(trackedPlugin?.minimumReleaseAgeDays) : "";
+	}
+
+	private addThemeReleaseAgeButton(setting: Setting, theme: ThemeInforamtion, refresh: () => void): void {
+		setting.addButton((btn: ButtonComponent) => {
+			btn
+				.setIcon("clock")
+				.setTooltip(getTranslations().releaseAge.name)
+				.onClick(() => {
+					new ThemeReleaseAgeModal(this.plugin, theme, refresh).open();
+				});
+		});
 	}
 
 	/** Shows a plugin's own release type. Plugins that follow the global setting show nothing */
@@ -718,7 +768,7 @@ export class BratSettingsTab extends PluginSettingTab {
 		const secretName = trackedPlugin?.tokenName || "";
 		const secretValue = secretName ? this.plugin.app.secretStorage.getSecret(secretName) : "";
 		const secretText = secretName && !secretValue ? text.secretMissing(secretName) : "";
-		return `${trackedVersionText}${this.createReleaseChannelText(trackedPlugin)}${incompatibleText}${secretText}`.trim();
+		return `${trackedVersionText}${this.createReleaseChannelText(trackedPlugin)}${this.createPluginReleaseAgeText(trackedPlugin)}${incompatibleText}${secretText}`.trim();
 	}
 
 	private renderTrackedPluginSetting(setting: Setting, repository: string, trackedPlugin?: PluginVersion): void {
@@ -791,7 +841,7 @@ export class BratSettingsTab extends PluginSettingTab {
 
 	private renderTrackedThemeSetting(setting: Setting, theme: ThemeInforamtion): void {
 		const text = getTranslations().settings.betaThemeList;
-		setting.setName(createGitHubResourceLink(theme.repo));
+		setting.setName(createGitHubResourceLink(theme.repo)).setDesc(this.createReleaseAgeText(theme.minimumReleaseAgeDays).trim());
 		setting.settingEl.addClass("brat-theme-item");
 		setting.addExtraButton((btn: ExtraButtonComponent) => {
 			btn
@@ -801,6 +851,8 @@ export class BratSettingsTab extends PluginSettingTab {
 					await this.copyRepoIdentifier(theme.repo);
 				});
 		});
+
+		this.addThemeReleaseAgeButton(setting, theme, () => this.update());
 
 		setting.addButton((btn: ButtonComponent) => {
 			btn

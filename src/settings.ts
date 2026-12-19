@@ -5,6 +5,7 @@ export interface ThemeInforamtion {
 	repo: string;
 	// checksum of theme file (either theme.css or theme-beta.css)
 	lastUpdate: string;
+	minimumReleaseAgeDays?: number; // not set: follow the minimumReleaseAgeDays setting
 }
 
 /** Which releases a plugin that follows the latest version receives */
@@ -19,6 +20,7 @@ export interface PluginVersion {
 	tokenName?: string; // name of secret in SecretStorage for per-repo token
 	isIncompatible?: boolean; // if the plugin is incompatible
 	releaseChannel?: ReleaseChannel; // not set: follow the stableReleasesOnly setting
+	minimumReleaseAgeDays?: number; // not set: follow the minimumReleaseAgeDays setting
 }
 
 export interface Settings {
@@ -40,6 +42,7 @@ export interface Settings {
 	globalTokenName?: string; // name of secret in SecretStorage for global PAT
 	selectLatestPluginVersionByDefault: boolean;
 	stableReleasesOnly: boolean; // default for plugins without their own releaseChannel
+	minimumReleaseAgeDays: number; // default for plugins and themes without their own number, 0 = no waiting period
 	allowIncompatiblePlugins: boolean;
 }
 
@@ -61,6 +64,7 @@ export const DEFAULT_SETTINGS: Settings = {
 	personalAccessToken: "",
 	selectLatestPluginVersionByDefault: false,
 	stableReleasesOnly: false,
+	minimumReleaseAgeDays: 0,
 	allowIncompatiblePlugins: false,
 };
 
@@ -192,6 +196,27 @@ export function updatePluginReleaseChannel(
 	);
 	if (trackedPlugin) {
 		trackedPlugin.releaseChannel = releaseChannel;
+		void plugin.saveSettings();
+	}
+}
+
+/**
+ * Sets how old a release must be before a plugin gets it
+ *
+ * @param plugin - the plugin object
+ * @param repositoryPath - path to the GitHub repository
+ * @param days - the number of days, or undefined to follow the global setting
+ */
+export function updatePluginMinimumReleaseAge(
+	plugin: BratPlugin,
+	repositoryPath: string,
+	days: number | undefined,
+): void {
+	const trackedPlugin = plugin.settings.pluginSubListFrozenVersion.find(
+		(p) => p.repo === repositoryPath,
+	);
+	if (trackedPlugin) {
+		trackedPlugin.minimumReleaseAgeDays = days;
 		void plugin.saveSettings();
 	}
 }

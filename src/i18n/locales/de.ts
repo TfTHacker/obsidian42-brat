@@ -125,6 +125,16 @@ export const de = {
 			failed: "Kennung konnte nicht kopiert werden. Bitte prüfe die Clipboard-Berechtigungen.",
 		},
 	},
+	releaseAge: {
+		name: "Mindestalter von Versionen (Tage)",
+		globalDesc:
+			"BRAT installiert nur Versionen, die mindestens so viele Tage alt sind. So bleibt Zeit, um fehlerhafte oder manipulierte Versionen zu bemerken. Ist die neueste zu neu, erhalten Plugins die neueste, die alt genug ist. Für jedes Plugin und Theme kannst du eine andere Zahl festlegen. 0 schaltet dies aus.",
+		pluginDesc: "Nur Versionen erhalten, die mindestens so viele Tage alt sind. Leer lassen, um den Standard zu verwenden.",
+		themeDesc:
+			"Dieses Theme nur aktualisieren, wenn seine letzte Änderung mindestens so viele Tage alt ist. Leer lassen, um den Standard zu verwenden.",
+		useDefault: (days: number): string => `Standard (${days})`,
+		ownAge: (days: number): string => ` (Mindestalter: ${days} Tage)`,
+	},
 	addBetaPluginModal: {
 		buttons: {
 			addPlugin: "Plugin hinzufügen",

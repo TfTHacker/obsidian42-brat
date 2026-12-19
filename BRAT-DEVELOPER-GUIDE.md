@@ -128,6 +128,7 @@ Use this list to manage repositories you added through the command **"add a beta
 - A frozen version means BRAT tracks one specific release tag for that repository.
 - Click the **edit** button next to a plugin to change the tracked version and related settings.
 - Plugins that track the latest release receive beta versions (releases marked as pre-release on GitHub) by default. To skip those, turn on **Only use stable plugin releases** for all plugins, or set the **Release type** of a single plugin with its **edit** button.
+- Set **Minimum release age (days)** to wait before BRAT installs a new release, for all plugins and themes or for a single one. The age counts from the last time the files of a release changed. If the newest release is too new, BRAT uses the newest one that is old enough. For themes, it waits until the last change to the theme file is old enough. That date comes from the commit, and whoever makes a commit can set its date.
 - If you switch to stable releases while a newer beta is installed, BRAT keeps the beta until a newer stable release is available.
 - Click the red **X** button next to a plugin to remove it from BRAT tracking.
 

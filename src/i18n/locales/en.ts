@@ -119,6 +119,15 @@ export const en = {
 			failed: "Failed to copy identifier. Check clipboard permissions.",
 		},
 	},
+	releaseAge: {
+		name: "Minimum release age (days)",
+		globalDesc:
+			"BRAT only installs releases that are at least this many days old, so there is time to notice a bad or hijacked release. If the newest one is too new, plugins get the newest one that is old enough. You can set a different number for each plugin and theme. 0 turns this off.",
+		pluginDesc: "Only get releases that are at least this many days old. Leave empty to use the default.",
+		themeDesc: "Only update this theme when its last change is at least this many days old. Leave empty to use the default.",
+		useDefault: (days: number): string => `Default (${days})`,
+		ownAge: (days: number): string => ` (minimum age: ${days} days)`,
+	},
 	addBetaPluginModal: {
 		buttons: {
 			addPlugin: "Add plugin",

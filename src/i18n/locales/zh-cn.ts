@@ -120,6 +120,15 @@ export const zhCn = {
 			failed: "复制标识符失败，请检查剪贴板权限。",
 		},
 	},
+	releaseAge: {
+		name: "版本最短发布天数",
+		globalDesc:
+			"BRAT 只安装发布至少达到此天数的版本，以便有时间发现有问题或被劫持的版本。如果最新版本太新，插件会使用满足条件的最新版本。可为每个插件和主题单独设置天数。0 表示关闭。",
+		pluginDesc: "只接收发布至少达到此天数的版本。留空则使用默认值。",
+		themeDesc: "仅当此主题的最后一次更改至少达到此天数时才更新。留空则使用默认值。",
+		useDefault: (days: number): string => `默认（${days}）`,
+		ownAge: (days: number): string => `（最短天数：${days} 天）`,
+	},
 	addBetaPluginModal: {
 		buttons: {
 			addPlugin: "添加插件",

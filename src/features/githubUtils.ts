@@ -8,6 +8,7 @@ import {
 	GHRateLimitError,
 	GitHubResponseError,
 } from "../utils/GitHubAPIErrors";
+import { getReleaseDate, isOldEnough } from "./releaseAge";
 
 export interface ReleaseVersion {
 	version: string; // The tag name of the release
@@ -526,6 +527,7 @@ export type Release = {
 		name: string;
 		url: string;
 		browser_download_url: string;
+		updated_at?: string;
 	}[];
 };
 
@@ -545,6 +547,7 @@ const hasManifest = (release: Release): boolean =>
  * @param isPrivate - Whether the repository is private (default: false)
  * @param personalAccessToken - GitHub personal access token for private repos
  * @param searchOlderReleases - Look past the newest releases when none of them is stable. Costs extra requests (default: false)
+ * @param publishedBefore - Only accept releases that did not change after this moment, and look past the newest ones to find one
  * @returns Promise<Release | null> Release information or null if not found/error
  *
  * @example
@@ -568,6 +571,7 @@ export const grabReleaseFromRepository = async (
 	isPrivate = false,
 	personalAccessToken?: string,
 	searchOlderReleases = false,
+	publishedBefore?: Date,
 ): Promise<Release | null> => {
 	try {
 		const apiUrl =
@@ -603,10 +607,13 @@ export const grabReleaseFromRepository = async (
 					? (responseJson as Release[])
 					: [];
 
-		// The newest releases can all be pre-releases, so look further back for a stable one
+		// The newest releases can all be pre-releases or too new, so look further back for a suitable one
+		const isCandidate = (release: Release): boolean =>
+			(includePrereleases || !release.prerelease) &&
+			hasManifest(release) &&
+			(!publishedBefore || isOldEnough(getReleaseDate(release), publishedBefore));
 		if (
-			searchOlderReleases &&
-			!includePrereleases &&
+			((searchOlderReleases && !includePrereleases) || publishedBefore) &&
 			(!version || version === "latest")
 		) {
 			let lastPageSize = releases.length;
@@ -614,7 +621,7 @@ export const grabReleaseFromRepository = async (
 				let page = 2;
 				page <= MAX_RELEASE_PAGES &&
 				lastPageSize === RELEASES_PER_PAGE &&
-				!releases.some((release) => !release.prerelease && hasManifest(release));
+				!releases.some(isCandidate);
 				page++
 			) {
 				const nextPage: unknown = (
@@ -665,6 +672,7 @@ export const grabReleaseFromRepository = async (
 					return 0;
 				})
 				.filter((release) => includePrereleases || !release.prerelease)
+				.filter((release) => !publishedBefore || isOldEnough(getReleaseDate(release), publishedBefore))
 				// When no version is requested, skip releases without a manifest.json (e.g. other software released from the same repository)
 				.filter((release) => (version && version !== "latest") || hasManifest(release))[0] ?? null
 		);

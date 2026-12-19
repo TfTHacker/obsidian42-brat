@@ -10,6 +10,7 @@ import type BratPlugin from "../main";
 import { existBetaPluginInList, getPluginReleaseChannel, type ReleaseChannel, updatePluginTokenName } from "../settings";
 import { toastMessage } from "../utils/notifications";
 import { promotionalLinks } from "./Promotional";
+import { addReleaseAgeInput } from "./releaseAgeInput";
 import { VersionSuggestModal } from "./VersionSuggestModal";
 
 /**
@@ -32,6 +33,9 @@ export default class AddNewPluginModal extends Modal {
 	private releaseChannel?: ReleaseChannel | "default";
 	private releaseChannelSetting: Setting | null = null;
 	private releaseChannelDropdown: DropdownComponent | null = null;
+	// Set once the user changes the waiting period, like releaseChannel above.
+	private minimumReleaseAgeDays?: number | "default";
+	private releaseAgeSetting: Setting | null = null;
 	// Versions loaded for the current repository (used to rebuild the dropdown on toggle).
 	private loadedVersions: ReleaseVersion[] = [];
 	private versionsAvailable = false;
@@ -82,6 +86,16 @@ export default class AddNewPluginModal extends Modal {
 		this.releaseChannelDropdown?.setValue(getPluginReleaseChannel(this.plugin, this.address) ?? "default");
 	}
 
+	/** Show the stored waiting period of the entered plugin, unless the user already changed it. */
+	private showStoredReleaseAge(): void {
+		if (!this.releaseAgeSetting || this.minimumReleaseAgeDays !== undefined) return;
+		const days = this.plugin.settings.pluginSubListFrozenVersion.find((p) => p.repo === this.address)?.minimumReleaseAgeDays;
+		const placeholder = getTranslations().releaseAge.useDefault(this.plugin.settings.minimumReleaseAgeDays);
+		addReleaseAgeInput(this.releaseAgeSetting.clear(), days, placeholder, (newDays) => {
+			this.minimumReleaseAgeDays = newDays ?? "default";
+		});
+	}
+
 	/** Grey out / enable the version dropdown to match the "use latest" checkbox. */
 	private applyVersionSelectionState(): void {
 		if (!this.versionSetting) return;
@@ -101,6 +115,7 @@ export default class AddNewPluginModal extends Modal {
 	private updateAddButtonState(): void {
 		// Only plugins that follow the latest version have a release type
 		this.releaseChannelSetting?.settingEl.toggle(this.version === "latest");
+		this.releaseAgeSetting?.settingEl.toggle(this.version === "latest");
 		if (this.updateVersion && !this.address) {
 			this.addPluginButton?.setDisabled(true);
 			return;
@@ -125,6 +140,7 @@ export default class AddNewPluginModal extends Modal {
 				enableAfterInstall: this.enableAfterInstall,
 				secretName: this.secretName,
 				releaseChannel: this.releaseChannel,
+				minimumReleaseAgeDays: this.minimumReleaseAgeDays,
 			});
 			if (result) {
 				this.onSubmitted?.();
@@ -150,6 +166,7 @@ export default class AddNewPluginModal extends Modal {
 			enableAfterInstall: this.enableAfterInstall,
 			secretName: this.secretName,
 			releaseChannel: this.releaseChannel,
+			minimumReleaseAgeDays: this.minimumReleaseAgeDays,
 		});
 		if (result) {
 			this.onSubmitted?.();
@@ -244,6 +261,7 @@ export default class AddNewPluginModal extends Modal {
 						addressEl.onChange((value) => {
 							this.address = scrubRepositoryUrl(value.trim());
 							this.showStoredReleaseChannel();
+							this.showStoredReleaseAge();
 							if (this.version !== "" && (!this.address || !this.isGitHubRepositoryMatch(this.address))) {
 								// Disable version dropdown if version is set and address is empty
 								if (this.versionSetting) {
@@ -304,6 +322,7 @@ export default class AddNewPluginModal extends Modal {
 										this.repositoryAddressEl?.setValue(pasted);
 										this.address = scrubRepositoryUrl(pasted);
 										this.showStoredReleaseChannel();
+										this.showStoredReleaseAge();
 										if (!this.version) {
 											this.addPluginButton?.setDisabled(!this.isGitHubRepositoryMatch(this.address));
 										}
@@ -355,6 +374,12 @@ export default class AddNewPluginModal extends Modal {
 				});
 			this.showStoredReleaseChannel();
 			this.releaseChannelSetting.settingEl.toggle(this.version === "latest");
+
+			this.releaseAgeSetting = new Setting(formEl)
+				.setName(getTranslations().releaseAge.name)
+				.setDesc(getTranslations().releaseAge.pluginDesc);
+			this.showStoredReleaseAge();
+			this.releaseAgeSetting.settingEl.toggle(this.version === "latest");
 
 			// Then add version dropdown
 			this.versionSetting = new Setting(formEl).setClass("version-setting").setClass("disabled-setting");
