@@ -23,12 +23,14 @@ export interface Settings {
 	themesList: ThemeInforamtion[];
 	updateAtStartup: boolean;
 	updateThemesAtStartup: boolean;
+	preferStableThemeCss: boolean;
 	enableAfterInstall: boolean;
 	loggingEnabled: boolean;
 	loggingPath: string;
 	loggingVerboseEnabled: boolean;
 	debuggingMode: boolean;
 	notificationsEnabled: boolean;
+	notifyOnPluginGraduation: boolean;
 	/** @deprecated Tokens are now stored in SecretStorage (Obsidian 1.11.4+) */
 	personalAccessToken?: string;
 	globalTokenName?: string; // name of secret in SecretStorage for global PAT
@@ -42,12 +44,14 @@ export const DEFAULT_SETTINGS: Settings = {
 	themesList: [],
 	updateAtStartup: true,
 	updateThemesAtStartup: true,
+	preferStableThemeCss: false,
 	enableAfterInstall: true,
 	loggingEnabled: false,
 	loggingPath: "BRAT-log",
 	loggingVerboseEnabled: false,
 	debuggingMode: false,
 	notificationsEnabled: true,
+	notifyOnPluginGraduation: true,
 	globalTokenName: "",
 	personalAccessToken: "",
 	selectLatestPluginVersionByDefault: false,
@@ -70,10 +74,8 @@ export function addBetaPluginToList(
 	isIncompatible = false,
 	secretName = "",
 ): void {
-	let save = false;
 	if (!plugin.settings.pluginList.contains(repositoryPath)) {
 		plugin.settings.pluginList.unshift(repositoryPath);
-		save = true;
 	}
 
 	// If it's an existing frozen version plugin, update it instead of checking for duplicates
@@ -88,7 +90,6 @@ export function addBetaPluginToList(
 			tokenName: secretName || existingFrozenPlugin.tokenName,
 			isIncompatible: isIncompatible || undefined,
 		});
-		save = true;
 	} else {
 		plugin.settings.pluginSubListFrozenVersion.unshift({
 			repo: repositoryPath,
@@ -97,11 +98,9 @@ export function addBetaPluginToList(
 			tokenName: secretName || undefined,
 			isIncompatible: isIncompatible || undefined,
 		});
-		save = true;
 	}
-	if (save) {
-		void plugin.saveSettings();
-	}
+	// Every branch above mutates settings, so always persist.
+	void plugin.saveSettings();
 }
 
 /**
@@ -190,10 +189,9 @@ export function updateBetaThemeLastUpdateChecksum(
 	repositoryPath: string,
 	checksum: string,
 ): void {
-	for (const t of plugin.settings.themesList) {
-		if (t.repo === repositoryPath) {
-			t.lastUpdate = checksum;
-			void plugin.saveSettings();
-		}
+const themes = plugin.settings.themesList.filter((t) => t.repo === repositoryPath);
+	if (themes.length > 0) {
+		for (const theme of themes) theme.lastUpdate = checksum;
+		void plugin.saveSettings();
 	}
 }

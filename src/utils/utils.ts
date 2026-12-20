@@ -1,3 +1,46 @@
+/**
+ * id-collision protection.
+ *
+ * BRAT derives a plugin's install folder from the release's self-declared
+ * manifest `id`. Without a guard, a repository could declare a popular
+ * plugin's id (e.g. "dataview") and silently overwrite that other plugin's
+ * installed files. A collision exists when a plugin with `pluginId` is already
+ * installed in the vault, yet the repository being installed is not one BRAT
+ * tracks — meaning some other, non-BRAT-managed plugin currently owns that id.
+ */
+export function isNonBratPluginIdCollision({
+	pluginId,
+	repositoryPath,
+	installedPluginIds,
+	bratTrackedRepos,
+}: {
+	pluginId: string;
+	repositoryPath: string;
+	installedPluginIds: string[];
+	bratTrackedRepos: string[];
+}): boolean {
+	return installedPluginIds.includes(pluginId) && !bratTrackedRepos.includes(repositoryPath);
+}
+
+/**
+ * Validates a plugin id or theme folder name that will be concatenated into a
+ * filesystem path inside the vault (e.g. `.obsidian/plugins/<id>`). These values
+ * come from a remote, attacker-controllable manifest.json, and Obsidian's
+ * `normalizePath` does not strip `..`, so an unchecked value like
+ * `"../../.obsidian/plugins/other"` can escape the intended folder and overwrite
+ * unrelated files. Returns true only for plain identifiers with no path
+ * separators or `..` segments.
+ */
+export function isSafeVaultFolderName(name: string): boolean {
+	if (!name || name.length > 100) return false;
+	// Allow only letters, numbers, spaces, dot, underscore and hyphen. This
+	// excludes "/" and "\", so no path separators can slip through.
+	if (!/^[A-Za-z0-9 ._-]+$/.test(name)) return false;
+	// Reject "." / ".." and any embedded parent-directory traversal.
+	if (name === "." || name.includes("..")) return false;
+	return true;
+}
+
 export function createGitHubResourceLink(
 	githubResource: string,
 	optionalText?: string,
