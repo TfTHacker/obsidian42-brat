@@ -462,6 +462,17 @@ _This section is managed by `obsidian-dev-harness`. Edit freely outside the
   `=> value`, and the CLI exits 0 even when the command failed — the runner
   treats any `Error:` line in the output as a failure.
 
+## Releases
+
+Choose the semantic-release commit classification deliberately before merging a release PR. `build(deps)` and other maintenance types do not appear in conventional release notes; use `feat`, `fix`, or a `BREAKING CHANGE` footer for user-visible changes.
+
+Before finishing any release, read the published GitHub release notes and correct them when they are empty or incomplete. Follow semantic-release / Conventional Commits style:
+
+- Group user-facing changes under `### Breaking Changes`, `### Features`, `### Bug Fixes`, or `### Performance Improvements`, with a PR or commit link.
+- Omit internal changes that semantic-release hides: `build`, `chore`, `ci`, `docs`, `refactor`, `style`, and `test`, including dependency bumps unless security or compatibility makes them user-relevant.
+- Acknowledge contributors by name for each noted change, for example `Thanks to @TyceHerrman in #210`.
+- Keep the compare link and `**Full Changelog**` line accurate.
+
 ## Additional Resources
 
 See [OBSIDIAN-PLUGIN-GUIDELINES.md](../OBSIDIAN-PLUGIN-GUIDELINES.md) for comprehensive Obsidian plugin development guidelines.
