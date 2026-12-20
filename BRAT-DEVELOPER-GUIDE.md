@@ -148,3 +148,4 @@ BRAT can install CSS snippets from GitHub and keep them up to date. A repository
 - If you change a snippet in your vault, BRAT does not overwrite it with updates.
 - If you delete the file but keep the snippet in the list, BRAT installs it again at the next update check.
 - Removing a snippet from the list keeps the file in your vault.
+Contributions to BRAT itself are covered in [CONTRIBUTING.md](CONTRIBUTING.md).
