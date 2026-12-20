@@ -34,6 +34,9 @@ jobs:
         env:
           HUSKY: 0
 
+      - name: Run unit tests
+        run: npm run test:unit
+
       - name: Build release variant
         run: npm run build:${RELEASE_CHANNEL}
         env:
