@@ -15,7 +15,9 @@
     "lint:eslint": "eslint .",
     "test": "npm run test:unit",
     "test:unit": "node scripts/run-unit-tests.mjs",
-    "test:e2e": "node tests/e2e/run-obsidian-cli.mjs"
+    "test:e2e": "node tests/e2e/run-obsidian-cli.mjs",
+    "harness:audit": "node .odh/harness.mjs audit",
+    "harness:upgrade": "node .odh/harness.mjs upgrade --apply"
   },
   "author": "TfT Hacker",
   "license": "MIT",
