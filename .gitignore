@@ -16,6 +16,3 @@ tests/e2e/.backup
 # other
 **/.DS_Store
 .impeccable
-
-# AGENTS.md
-**/AGENTS.md
