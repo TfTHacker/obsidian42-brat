@@ -1,4 +1,4 @@
-// @odh:template tests/e2e/run-obsidian-cli.mjs v1
+// @odh:template tests/e2e/run-obsidian-cli.mjs v2
 /**
  * E2E checks for the plugin against a LIVE Obsidian instance, driven through the
  * Obsidian CLI (`obsidian`). This is layer 2 of the harness: only behaviour that
@@ -387,16 +387,28 @@ async function ensureEnabled() {
 async function confirmVaultExists(name, artifactDir) {
 	const info = JSON.parse(await odhVault(["status", "--name", name]));
 	if (info.exists) return;
-	const createIt = process.argv.includes("--create");
+
+	const createCmd = `node scripts/odh-vault.mjs create --name ${name} --plugin ${PLUGIN_ID} --artifact ${artifactDir}`;
 	console.log(`\nThe test vault "${name}" does not exist at ${info.path}.`);
-	console.log("It is not recreated automatically: a persistent vault is yours to keep or rebuild.");
-	console.log("To build it, re-run with --create. To start from a fresh vault, delete nothing and use:");
-	console.log(`  node scripts/odh-vault.mjs create --name ${name} --plugin ${PLUGIN_ID} --artifact ${artifactDir}`);
-	if (createIt) {
-		console.log("Building it now, as asked with --create.\n");
-		return;
+	console.log("A persistent vault is your bench: the harness keeps it, and does not rebuild it unasked.");
+
+	// Three ways to say yes, and one way to say nothing: --create for a single
+	// run, ODH_YES for scripts, a prompt when a person is watching. An
+	// unattended run without either flag is not permission to build.
+	let build = process.argv.includes("--create") || Boolean(process.env.ODH_YES);
+	if (!build && process.stdin.isTTY) {
+		process.stdout.write("Build a new test vault now? [y/N] ");
+		const answer = readLineSync(45_000);
+		build = Boolean(answer && /^y(es)?$/i.test(answer.trim()));
+		if (!answer) console.log("\nno answer — not building");
 	}
-	fail("persistent test vault is missing (re-run with --create to build it)");
+
+	if (!build) {
+		console.log(`Build it with:\n  ${createCmd}`);
+		console.log("or re-run with --create, or set ODH_YES=1.");
+		fail("persistent test vault is missing, and it is not rebuilt without your say-so");
+	}
+	console.log("Building it now.\n");
 }
 
 async function reloadAndWaitLoaded() {

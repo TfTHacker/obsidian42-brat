@@ -459,7 +459,10 @@ async function destroy() {
 	if (!name) die("destroy needs --name <vault>");
 	const dir = vaultDir(name);
 	if (await exists(dir)) assertManagedVault(dir, "delete the vault");
-	const registry = await readRegistry();
+	// A machine that never launched Obsidian has no registry, and that is no
+	// reason to refuse cleanup: nothing is registered, so nothing needs
+	// deregistering. The directory is still removed, and only if it is ours.
+	const registry = (await exists(registryPath())) ? await readRegistry() : { vaults: {} };
 	const entry = findVault(registry, name);
 
 	// Pick the vault the user was in BEFORE this run started: newest `ts`, and

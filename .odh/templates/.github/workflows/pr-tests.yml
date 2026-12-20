@@ -1,4 +1,4 @@
-# @odh:template .github/workflows/pr-tests.yml v1
+# @odh:template .github/workflows/pr-tests.yml v2
 name: PR Tests
 
 on:
@@ -7,6 +7,10 @@ on:
 
 permissions:
   contents: read
+
+env:
+  # Where the harness comes from when the repo does not vendor it.
+  ODH_INSTALL: curl -fsSL https://github.com/johannrichard/obsidian-dev-harness/releases/latest/download/install.sh
 
 jobs:
   unit-tests:
@@ -28,6 +32,14 @@ jobs:
         run: npm ci
         env:
           HUSKY: 0
+
+      - name: Ensure the harness is installed
+        # A repo that gitignores .odh/ still needs the tools it holds. Fetch
+        # them instead of trusting a committed copy.
+        run: |
+          if [ ! -f .odh/harness.mjs ]; then
+            $ODH_INSTALL | bash -s -- init --apply
+          fi
 
       - name: Typecheck (when available)
         run: npm run typecheck --if-present

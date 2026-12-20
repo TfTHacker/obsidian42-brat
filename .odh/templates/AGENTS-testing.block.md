@@ -1,4 +1,4 @@
-<!-- odh:begin testing v3 -->
+<!-- odh:begin testing v4 -->
 ## Testing
 
 Two layers, no test framework. Unit tests run headless in Node; UI and
@@ -12,6 +12,17 @@ npm run test:unit          # headless, CI-safe, seconds
 npm run test:e2e           # live Obsidian, disposable test vault (desktop only)
 npm run harness:audit      # is the harness complete and current?
 ```
+
+**No harness here yet?** `harness:audit` says so and stops. Install it from the
+repository — no npm package, one script:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/johannrichard/obsidian-dev-harness/main/install.sh | bash -s -- init --apply
+```
+
+That vendors the harness into `.odh/` and adds the scripts above. Read
+`README.md` in that repository first. `ODH_REF=v1.6.0` pins a tag;
+`ODH_DIR=/path/to/repo` targets a checkout you are not standing in.
 
 ### Layer 1 — unit tests (headless)
 
@@ -78,8 +89,10 @@ mkdir -p .agents/skills/writing-clearly-and-concisely
 cp /tmp/eos/skills/writing-clearly-and-concisely/* .agents/skills/writing-clearly-and-concisely/
 ```
 
-Commit the copy. Point the agent at `.agents/skills/writing-clearly-and-concisely/SKILL.md`
-when it has no skill loader of its own.
+Commit the copy only if the project chooses to vendor the skill; otherwise leave
+it untracked. Point the agent at
+`.agents/skills/writing-clearly-and-concisely/SKILL.md` when it has no skill
+loader of its own.
 
 Without network access, apply the rules directly: active voice; positive form;
 definite, concrete language; no needless words; related words together; the

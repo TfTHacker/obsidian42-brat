@@ -29,7 +29,7 @@ import { fileURLToPath } from "node:url";
 
 const SELF = fileURLToPath(import.meta.url);
 
-const HARNESS_VERSION = "1.5.0";
+const HARNESS_VERSION = "1.6.3";
 const SELF_DIR = path.dirname(fileURLToPath(import.meta.url));
 // Resolution order matters: a vendored copy at `<repo>/.odh/harness.mjs` finds
 // its templates at `.odh/templates`; the skill copy finds them one level up.
@@ -124,6 +124,7 @@ const TEMPLATES = [
 	{ id: "unit-mock", src: "tests/mocks/obsidian.ts", dest: "tests/mocks/obsidian.ts", mode: "missing", required: true },
 	{ id: "harness-test", src: "tests/unit/harness.test.ts", dest: "tests/unit/harness.test.ts", mode: "missing", required: false },
 	{ id: "e2e-runner", src: "tests/e2e/run-obsidian-cli.mjs", dest: "tests/e2e/run-obsidian-cli.mjs", mode: "managed", required: false },
+	{ id: "odh-shim", src: "scripts/odh.mjs", dest: "scripts/odh.mjs", mode: "managed", required: true },
 	{ id: "vault-tool", src: "scripts/odh-vault.mjs", dest: "scripts/odh-vault.mjs", mode: "managed", required: false },
 	{ id: "pr-gate", src: "scripts/check-pr-tests.mjs", dest: "scripts/check-pr-tests.mjs", mode: "managed", required: false },
 	{ id: "ci-workflow", src: ".github/workflows/pr-tests.yml", dest: ".github/workflows/pr-tests.yml", mode: "ci", required: false },
@@ -435,8 +436,8 @@ async function plan(detected, { examples = false } = {}) {
 	if (!scripts.test) wanted.test = "npm run test:unit";
 	const hasE2eRunner = detected.pieces.find((piece) => piece.id === "e2e-runner").present || actions.some((a) => a.dest === "tests/e2e/run-obsidian-cli.mjs");
 	if (hasE2eRunner && !scripts["test:e2e"]) wanted["test:e2e"] = "node tests/e2e/run-obsidian-cli.mjs";
-	wanted["harness:audit"] = "node .odh/harness.mjs audit";
-	wanted["harness:upgrade"] = "node .odh/harness.mjs upgrade --apply";
+	wanted["harness:audit"] = "node scripts/odh.mjs audit";
+	wanted["harness:upgrade"] = "node scripts/odh.mjs upgrade --apply";
 	for (const [key, value] of Object.entries(wanted)) {
 		if (scripts[key] === value) continue;
 		if (scripts[key] && scripts[key] !== value) {
@@ -583,6 +584,7 @@ async function localMode() {
 	};
 
 	await copy("scripts/run-unit-tests.mjs", "scripts/run-unit-tests.mjs");
+	await copy("scripts/odh.mjs", "scripts/odh.mjs");
 	await copy("scripts/odh-vault.mjs", "scripts/odh-vault.mjs");
 	await copy("scripts/check-pr-tests.mjs", "scripts/check-pr-tests.mjs");
 	await copy("tests/mocks/obsidian.ts", "tests/mocks/obsidian.ts");
