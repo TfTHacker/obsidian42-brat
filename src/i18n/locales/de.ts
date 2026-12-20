@@ -9,6 +9,7 @@ export const de = {
 	},
 	settings: {
 		general: {
+			heading: "Allgemein",
 			autoEnablePluginsAfterInstallation: {
 				name: "Beta-Plugins nach der Installation automatisch aktivieren",
 				desc: "Wenn aktiviert, werden neu installierte Beta-Plugins standardmäßig automatisch aktiviert. Diese Option kann im Formular zum Hinzufügen eines Plugins pro Plugin angepasst werden.",
@@ -20,6 +21,10 @@ export const de = {
 			autoUpdateThemesAtStartup: {
 				name: "Beta-Themes beim Start automatisch aktualisieren",
 				desc: "Wenn aktiviert, prüft BRAT bei jedem Start von Obsidian alle Beta-Themes auf Updates.",
+			},
+			preferStableThemeCss: {
+				name: "Stabile Theme-Dateien bevorzugen",
+				desc: "Wenn aktiviert, verwendet BRAT beim Installieren und Aktualisieren von Themes zuerst theme.css. Falls diese Datei fehlt, wird theme-beta.css verwendet.",
 			},
 			selectLatestPluginVersionByDefault: {
 				name: "Neueste Plugin-Version standardmäßig auswählen",
@@ -35,6 +40,10 @@ export const de = {
 			enableNotifications: {
 				name: "Benachrichtigungen aktivieren",
 				desc: "Wenn aktiviert, zeigt BRAT Popup-Benachrichtigungen zu verschiedenen Aktivitäten an. Wenn deaktiviert, werden keine Benachrichtigungen angezeigt.",
+			},
+			graduationNotifications: {
+				name: "Benachrichtigen, wenn ein Plugin in den Community-Store aufgenommen wird",
+				desc: "Wenn ein BRAT-Beta-Plugin im Community-Store von Obsidian verfügbar wird, zeigt BRAT einen Hinweis an, der vorschlägt, zur Store-Version zu wechseln. Deaktiviere dies, um diese Hinweise zu unterdrücken. Du kannst weiterhin über die BRAT-Befehle für aufgenommene Plugins bei Bedarf reagieren.",
 			},
 			enableLogging: {
 				name: "Protokollierung aktivieren",
@@ -71,6 +80,7 @@ export const de = {
 		betaPluginList: {
 			heading: "Beta-Plugin-Liste",
 			filterPlaceholder: "Plugins filtern",
+			emptyState: "Noch keine Beta-Plugins hinzugefügt.",
 			description: {
 				intro:
 					'Dies ist die Liste der Beta-Plugins, die über den Befehl "add a beta plugin for testing" hinzugefügt wurden. Du kannst die neueste Version verwenden oder eine Version fixieren. Eine fixierte Version ist ein bestimmtes Plugin-Release anhand seines Release-Tags.',
@@ -99,6 +109,7 @@ export const de = {
 			heading: "Beta-Theme-Liste",
 			addBetaTheme: "Beta-Theme hinzufügen",
 			filterPlaceholder: "Themes filtern",
+			emptyState: "Noch keine Beta-Themes hinzugefügt.",
 			deleteThisBetaTheme: "Dieses Beta-Theme löschen",
 			confirmRemoval: "Zum Bestätigen erneut klicken",
 			copyThemeIdentifier: "Theme-Kennung kopieren",
@@ -124,6 +135,7 @@ export const de = {
 		repository: {
 			label: "Repository",
 			placeholder: "Repository (Beispiel: https://GitHub.com/githubusername/repository-name)",
+			pasteTooltip: "Aus Zwischenablage einfügen",
 			enterAddressToValidate: "Gib eine GitHub-Repository-Adresse ein, um sie zu validieren.",
 			addressRequired: "Repository-Adresse ist erforderlich.",
 			validating: "Repository-Adresse wird validiert...",
@@ -141,10 +153,13 @@ export const de = {
 			selectVersionEllipsis: "Version auswählen...",
 			latestVersion: "Neueste Version",
 			prereleaseSuffix: "(Vorabversion)",
+			useLatestName: "Immer die neueste Version verwenden",
+			useLatestDesc:
+				"Hält dieses Plugin auf der neuesten Version und aktualisiert es automatisch. Deaktivieren, um eine bestimmte Version aus der Liste festzulegen.",
 		},
 		token: {
 			name: "GitHub-Token",
-			desc: "Wähle ein Secret als Token für dieses Repository aus (optional)",
+			desc: "Verwende die Schaltfläche „Link…“, um ein gespeichertes Secret als GitHub-Token für dieses Repository zu verknüpfen (optional).",
 			settingCleared: (repository: string): string => `Token-Einstellung für ${repository} gelöscht`,
 			settingUpdated: (repository: string): string => `Token-Einstellung für ${repository} aktualisiert`,
 		},
@@ -162,6 +177,8 @@ export const de = {
 			"Im Stammverzeichnis dieses Repositorys gibt es keine Datei theme.css oder theme-beta.css, daher kann kein Theme installiert werden.",
 		noManifestFile:
 			"Im Stammverzeichnis dieses Repositorys gibt es keine Datei manifest.json, daher kann das Theme nicht installiert werden.",
+		unsafeThemeName: (repository: string, themeName: string): string =>
+			`${repository}: Das Theme-Manifest deklariert einen unsicheren Namen („${themeName}“), daher kann dieses Theme nicht installiert werden.`,
 		installed: (themeName: string, repository: string): string => `Theme ${themeName} wurde aus ${repository} installiert. `,
 		updated: (themeName: string, repository: string): string => `Theme ${themeName} wurde aus ${repository} aktualisiert.`,
 		removed: (repository: string): string =>
