@@ -83,9 +83,14 @@ export default class PluginCommands {
 			name: "Plugins: Choose a single plugin to reinstall",
 			showInRibbon: true,
 			callback: () => {
-				const pluginSubListFrozenVersionNames = new Set(this.plugin.settings.pluginSubListFrozenVersion.map((f) => f.repo));
+				// Only exclude plugins pinned to a specific frozen version. Plugins tracking
+				// "latest" are also stored in pluginSubListFrozenVersion, so excluding the whole
+				// list (as before) left this reinstall picker empty for every plugin.
+				const frozenVersionRepos = new Set(
+					this.plugin.settings.pluginSubListFrozenVersion.filter((f) => f.version && f.version !== "latest").map((f) => f.repo),
+				);
 				const pluginList: SuggesterItem[] = Object.values(this.plugin.settings.pluginList)
-					.filter((f) => !pluginSubListFrozenVersionNames.has(f))
+					.filter((f) => !frozenVersionRepos.has(f))
 					.map((m) => {
 						return { display: m, info: m };
 					});
@@ -335,15 +340,12 @@ export default class PluginCommands {
 						const match = graduated.find((g) => g.repo === repo);
 						if (!match) return;
 						// Install stable release (non-beta manifest, specific version)
-						const success = await this.plugin.betaPlugins.addPlugin(
-							repo,
-							false,
-							false,
-							false,
-							match.stableVersion,
-							true, // force reinstall
-							true, // enable after install
-						);
+						const success = await this.plugin.betaPlugins.addPlugin({
+							repositoryPath: repo,
+							specifyVersion: match.stableVersion,
+							forceReinstall: true,
+							enableAfterInstall: true,
+						});
 						if (success) {
 							this.plugin.betaPlugins.deletePlugin(repo);
 							this.plugin.settingsTab.update();
