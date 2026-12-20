@@ -7,6 +7,7 @@ export const en = {
 	},
 	settings: {
 		general: {
+			heading: "General",
 			autoEnablePluginsAfterInstallation: {
 				name: "Auto-enable plugins after installation",
 				desc: 'If enabled beta plugins will be automatically enabled after installtion by default. Note: you can toggle this on and off for each plugin in the "add plugin" form.',
@@ -18,6 +19,10 @@ export const en = {
 			autoUpdateThemesAtStartup: {
 				name: "Auto-update themes at startup",
 				desc: "If enabled all beta themes will be checked for updates each time Obsidian starts.",
+			},
+			preferStableThemeCss: {
+				name: "Prefer stable theme files",
+				desc: "If enabled, BRAT will prefer theme.css over theme-beta.css when installing and updating themes. If the preferred file does not exist, BRAT will use the other file.",
 			},
 			selectLatestPluginVersionByDefault: {
 				name: "Select latest plugin version by default",
@@ -33,6 +38,10 @@ export const en = {
 			enableNotifications: {
 				name: "Enable notifications",
 				desc: "BRAT will provide popup notifications for its various activities. Turn this off means no notifications.",
+			},
+			graduationNotifications: {
+				name: "Notify when a plugin joins the community store",
+				desc: "When a BRAT beta plugin becomes available in Obsidian's community store, BRAT shows a notice suggesting you switch to the store version. Turn this off to silence those notices. You can still act on graduated plugins on demand via BRAT's graduated-plugin commands.",
 			},
 			enableLogging: {
 				name: "Enable logging",
@@ -68,6 +77,7 @@ export const en = {
 		betaPluginList: {
 			heading: "Beta plugin list",
 			filterPlaceholder: "Filter plugins",
+			emptyState: "No beta plugins added yet.",
 			description: {
 				intro:
 					'The following is a list of beta plugins added via the command "add a beta plugin for testing". You can chose to add the latest version or a frozen version. A frozen version is a specific release of a plugin based on its release tag.',
@@ -93,6 +103,7 @@ export const en = {
 			heading: "Beta themes list",
 			addBetaTheme: "Add beta theme",
 			filterPlaceholder: "Filter themes",
+			emptyState: "No beta themes added yet.",
 			deleteThisBetaTheme: "Delete this beta theme",
 			confirmRemoval: "Click once more to confirm removal",
 			copyThemeIdentifier: "Copy theme identifier",
@@ -118,6 +129,7 @@ export const en = {
 		repository: {
 			label: "Repository",
 			placeholder: "Repository (example: https://GitHub.com/githubusername/repository-name)",
+			pasteTooltip: "Paste from clipboard",
 			enterAddressToValidate: "Enter a GitHub repository address to validate it.",
 			addressRequired: "Repository address is required.",
 			validating: "Validating repository address...",
@@ -135,10 +147,13 @@ export const en = {
 			selectVersionEllipsis: "Select a version...",
 			latestVersion: "Latest version",
 			prereleaseSuffix: "(Prerelease)",
+			useLatestName: "Always use the latest version",
+			useLatestDesc:
+				"Keep this plugin on its newest release and update it automatically. Turn this off to pin a specific version from the list.",
 		},
 		token: {
 			name: "GitHub token",
-			desc: "Select a secret as token for this repository (optional)",
+			desc: "Use the Link… button to link a saved secret as the GitHub token for this repository (optional).",
 			settingCleared: (repository: string): string => `Token setting cleared for ${repository}`,
 			settingUpdated: (repository: string): string => `Token setting updated for ${repository}`,
 		},
@@ -154,6 +169,8 @@ export const en = {
 	themeMessages: {
 		noThemeCssFile: "There is no theme.css or theme-beta.css file in the root path of this repository, so there is no theme to install.",
 		noManifestFile: "There is no manifest.json file in the root path of this repository, so theme cannot be installed.",
+		unsafeThemeName: (repository: string, themeName: string): string =>
+			`${repository}: the theme manifest declares an unsafe name ("${themeName}"), so this theme cannot be installed.`,
 		installed: (themeName: string, repository: string): string => `${themeName} theme installed from ${repository}. `,
 		updated: (themeName: string, repository: string): string => `${themeName} theme updated from ${repository}.`,
 		removed: (repository: string): string =>

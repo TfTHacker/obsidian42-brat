@@ -571,7 +571,9 @@ export const grabReleaseFromRepository = async (
 			Accept: "application/vnd.github.v3+json",
 		};
 
-		if ((isPrivate && personalAccessToken) || personalAccessToken) {
+		// A token raises rate limits on public repos too, so attach it whenever present
+		// (the previous `(isPrivate && token) || token` was just `token`).
+		if (personalAccessToken) {
 			headers.Authorization = `Token ${personalAccessToken}`;
 		}
 
@@ -626,8 +628,9 @@ export const grabReleaseFromRepository = async (
 					if (aDate > bDate) return -1;
 					return 0;
 				})
-				.filter((release) => includePrereleases || !release.prerelease)[0] ??
-			null
+				.filter((release) => includePrereleases || !release.prerelease)
+				// When no version is requested, skip releases without a manifest.json (e.g. other software released from the same repository)
+				.filter((release) => (version && version !== "latest") || release.assets.some((asset) => asset.name === "manifest.json"))[0] ?? null
 		);
 	} catch (error) {
 		// Special handling for rate limit errors
@@ -644,11 +647,9 @@ export const grabReleaseFromRepository = async (
 /**
  *	Wrapper for Obsidian `request` that catches GitHub Rate Limits
  *	@param options - Request options
- *	@param debugLogging - Enable debug logging (default: true)
  */
 export const gitHubRequest = async (
 	options: RequestUrlParam,
-	debugLogging?: true,
 ): Promise<RequestUrlResponse> => {
 	let limit = 0;
 	let remaining = 0;
@@ -679,21 +680,16 @@ export const gitHubRequest = async (
 				reset,
 				options.url,
 			);
-
-			if (debugLogging) {
-				console.error(
-					"BRAT\nGitHub API rate limit exceeded:",
-					`\nRequest: ${rateLimitError.requestUrl}`,
-					`\nRate limits - Remaining: ${rateLimitError.remaining}`,
-					`\nReset in: ${rateLimitError.getMinutesToReset()} minutes`,
-				);
-			}
+			console.error(
+				"BRAT\nGitHub API rate limit exceeded:",
+				`\nRequest: ${rateLimitError.requestUrl}`,
+				`\nRate limits - Remaining: ${rateLimitError.remaining}`,
+				`\nReset in: ${rateLimitError.getMinutesToReset()} minutes`,
+			);
 			throw rateLimitError;
 		}
 
-		if (debugLogging) {
-			console.error("GitHub request failed:", error);
-		}
+		console.error("GitHub request failed:", error);
 		throw gitHubError;
 	}
 };

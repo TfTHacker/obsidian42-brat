@@ -9,6 +9,7 @@ export const zhCn = {
 	},
 	settings: {
 		general: {
+			heading: "常规",
 			autoEnablePluginsAfterInstallation: {
 				name: "安装后自动启用 Beta 插件",
 				desc: "开启后，新安装的 Beta 插件会默认自动启用。你仍然可以在“添加插件”表单中为单个插件单独调整。",
@@ -20,6 +21,10 @@ export const zhCn = {
 			autoUpdateThemesAtStartup: {
 				name: "启动时自动更新 Beta 主题",
 				desc: "开启后，每次 Obsidian 启动时都会检查并安装 Beta 主题更新。",
+			},
+			preferStableThemeCss: {
+				name: "优先使用稳定版主题文件",
+				desc: "开启后，BRAT 在安装和更新主题时会优先使用 theme.css；如果不存在，则使用 theme-beta.css。",
 			},
 			selectLatestPluginVersionByDefault: {
 				name: "默认选择插件最新版本",
@@ -35,6 +40,10 @@ export const zhCn = {
 			enableNotifications: {
 				name: "启用通知",
 				desc: "开启后，BRAT 会用弹窗提示安装、更新等操作状态。关闭后不再显示这些通知。",
+			},
+			graduationNotifications: {
+				name: "当插件上架社区商店时通知",
+				desc: "当某个 BRAT 测试版插件在 Obsidian 社区商店中上架时，BRAT 会显示提示，建议你切换到商店版本。关闭后将不再显示这些提示。你仍可通过 BRAT 的相关命令随时处理已上架的插件。",
 			},
 			enableLogging: {
 				name: "启用日志",
@@ -70,6 +79,7 @@ export const zhCn = {
 		betaPluginList: {
 			heading: "Beta 插件列表",
 			filterPlaceholder: "筛选插件",
+			emptyState: "尚未添加测试插件。",
 			description: {
 				intro:
 					"下方列出已通过 BRAT 添加的 Beta 插件。你可以让插件跟随最新版本，也可以固定到某个发布版本。固定版本指基于 release 标签指定的某个插件版本。",
@@ -94,6 +104,7 @@ export const zhCn = {
 			heading: "Beta 主题列表",
 			addBetaTheme: "添加 Beta 主题",
 			filterPlaceholder: "筛选主题",
+			emptyState: "尚未添加测试主题。",
 			deleteThisBetaTheme: "删除此 Beta 主题",
 			confirmRemoval: "再次点击确认移除",
 			copyThemeIdentifier: "复制主题标识符",
@@ -119,6 +130,7 @@ export const zhCn = {
 		repository: {
 			label: "仓库",
 			placeholder: "仓库（示例：https://GitHub.com/githubusername/repository-name）",
+			pasteTooltip: "从剪贴板粘贴",
 			enterAddressToValidate: "输入 GitHub 仓库地址后会自动验证。",
 			addressRequired: "需要填写仓库地址。",
 			validating: "正在验证仓库地址...",
@@ -135,10 +147,12 @@ export const zhCn = {
 			selectVersionEllipsis: "选择版本...",
 			latestVersion: "最新版本",
 			prereleaseSuffix: "（预发布）",
+			useLatestName: "始终使用最新版本",
+			useLatestDesc: "让此插件保持最新发布版本并自动更新。关闭后可从列表中固定某个特定版本。",
 		},
 		token: {
 			name: "GitHub 令牌",
-			desc: "选择一个密钥，作为访问此仓库的令牌（可选）",
+			desc: "使用“Link…”按钮，将已保存的密钥关联为此仓库的 GitHub 令牌（可选）。",
 			settingCleared: (repository: string): string => `已清除 ${repository} 的令牌设置`,
 			settingUpdated: (repository: string): string => `已更新 ${repository} 的令牌设置`,
 		},
@@ -154,6 +168,8 @@ export const zhCn = {
 	themeMessages: {
 		noThemeCssFile: "这个仓库的根目录里没有 theme.css 或 theme-beta.css 文件，因此没有可安装的主题。",
 		noManifestFile: "这个仓库的根目录里没有 manifest.json 文件，因此无法安装该主题。",
+		unsafeThemeName: (repository: string, themeName: string): string =>
+			`${repository}：主题 manifest 声明了不安全的名称（“${themeName}”），因此无法安装此主题。`,
 		installed: (themeName: string, repository: string): string => `已从 ${repository} 安装主题 ${themeName}。`,
 		updated: (themeName: string, repository: string): string => `已从 ${repository} 更新主题 ${themeName}。`,
 		removed: (repository: string): string =>
