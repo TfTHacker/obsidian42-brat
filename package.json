@@ -11,7 +11,10 @@
     "build:main": "node --no-warnings esbuild.config.mjs production",
     "lint": "npm run lint:biome && npm run lint:eslint",
     "lint:biome": "biome check ./src",
-    "lint:eslint": "eslint ."
+    "lint:eslint": "eslint .",
+    "test": "npm run test:unit",
+    "test:unit": "node scripts/run-unit-tests.mjs",
+    "test:e2e": "node tests/e2e/run-obsidian-cli.mjs"
   },
   "author": "TfT Hacker",
   "license": "MIT",
