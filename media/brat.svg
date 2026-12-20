@@ -1,6 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 250" width="1024" height="250" role="img" aria-label="brat">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 250" width="1024" height="250" role="img" aria-label="brat: beta reviewers auto-update tool">
   <rect width="1024" height="250" fill="#8ACE00"/>
-  <text x="512" y="168" fill="#1a1a1a"
-        font-family="Arial, Helvetica, sans-serif" font-size="150"
-        font-weight="400" text-anchor="middle">brat</text>
+  <text x="512" y="142" fill="#1a1a1a" font-family="Arial, Helvetica, sans-serif" font-size="150" text-anchor="middle">brat</text>
+  <text x="512" y="208" fill="#1a1a1a" font-family="Arial, Helvetica, sans-serif" font-size="38" text-anchor="middle"><tspan font-weight="700">b</tspan>eta <tspan font-weight="700">r</tspan>eviewers <tspan font-weight="700">a</tspan>uto-update <tspan font-weight="700">t</tspan>ool</text>
 </svg>
