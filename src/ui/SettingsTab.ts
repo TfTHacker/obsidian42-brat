@@ -8,8 +8,9 @@ import type {
 	SettingDefinitionItem,
 	SettingDefinitionList,
 	SettingGroupItem,
+	ToggleComponent,
 } from "obsidian";
-import { PluginSettingTab, SecretComponent as SecretComponentClass, Setting } from "obsidian";
+import { PluginSettingTab, SecretComponent as SecretComponentClass, Setting, SettingGroup } from "obsidian";
 import { type GitHubTokenInfo, validateGitHubToken } from "../features/githubUtils";
 import { themeDelete } from "../features/themes";
 import { getTranslations } from "../i18n";
@@ -69,6 +70,11 @@ export class BratSettingsTab extends PluginSettingTab {
 						name: text.general.autoUpdateThemesAtStartup.name,
 						desc: text.general.autoUpdateThemesAtStartup.desc,
 						control: { type: "toggle", key: "updateThemesAtStartup" },
+					},
+					{
+						name: text.general.preferStableThemeCss.name,
+						desc: text.general.preferStableThemeCss.desc,
+						control: { type: "toggle", key: "preferStableThemeCss" },
 					},
 					{
 						name: text.general.selectLatestPluginVersionByDefault.name,
@@ -178,6 +184,16 @@ export class BratSettingsTab extends PluginSettingTab {
 			.addToggle((cb: ToggleComponent) => {
 				cb.setValue(this.plugin.settings.updateThemesAtStartup).onChange(async (value: boolean) => {
 					this.plugin.settings.updateThemesAtStartup = value;
+					await this.plugin.saveSettings();
+				});
+			});
+
+		new Setting(containerEl)
+			.setName(text.general.preferStableThemeCss.name)
+			.setDesc(text.general.preferStableThemeCss.desc)
+			.addToggle((cb: ToggleComponent) => {
+				cb.setValue(this.plugin.settings.preferStableThemeCss).onChange(async (value: boolean) => {
+					this.plugin.settings.preferStableThemeCss = value;
 					await this.plugin.saveSettings();
 				});
 			});
@@ -633,6 +649,22 @@ export class BratSettingsTab extends PluginSettingTab {
 				});
 			},
 		};
+	}
+
+	private createPluginListDescriptionFragment(): DocumentFragment {
+		const guideUrl =
+			"https://github.com/TfTHacker/obsidian42-brat/blob/main/BRAT-DEVELOPER-GUIDE.md#managing-beta-plugin-and-theme-lists-in-settings";
+		const text = getTranslations().settings.betaPluginList.description;
+		// eslint-disable-next-line obsidianmd/prefer-active-doc -- BRAT compatibility: activeDocument breaks settings description rendering
+		const fragment = document.createDocumentFragment();
+		const line = fragment.createEl("div");
+		line.createSpan({ text: text.editAndRemove });
+		line.appendText(" ");
+		line.createEl("a", {
+			href: guideUrl,
+			text: "Learn more",
+		});
+		return fragment;
 	}
 
 	private createTrackedPluginDescriptionFragment(trackedPlugin?: PluginVersion): DocumentFragment {

@@ -4,7 +4,7 @@ on:
   push:
     branches:
       - main
-      - beta
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -27,18 +27,20 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: latest
+          node-version: "24"
 
       - name: Install dependencies
         run: npm ci
         env:
           HUSKY: 0
 
+      - name: Run unit tests
+        run: npm run test:unit
+
       - name: Typecheck
         run: npm run typecheck
 
       - name: Build release variant
-        if: github.event_name == 'push'
         run: npm run build:${RELEASE_CHANNEL}
         env:
           RELEASE_CHANNEL: ${{ github.ref_name == 'beta' && 'beta' || 'main' }}

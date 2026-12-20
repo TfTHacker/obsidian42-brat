@@ -22,6 +22,10 @@ export const ja = {
 				name: "起動時に Beta テーマを自動更新",
 				desc: "有効にすると、Obsidian の起動時にすべての Beta テーマの更新を確認します。",
 			},
+			preferStableThemeCss: {
+				name: "安定版のテーマファイルを優先",
+				desc: "有効にすると、BRAT はテーマのインストールと更新で theme.css を優先します。theme.css がない場合は theme-beta.css を使用します。",
+			},
 			selectLatestPluginVersionByDefault: {
 				name: "既定で最新のプラグインバージョンを選択",
 				desc: "有効にすると、新しいプラグインを追加するときに最新バージョンが既定で選択されます。",
@@ -169,6 +173,8 @@ export const ja = {
 	themeMessages: {
 		noThemeCssFile: "このリポジトリのルートパスには theme.css または theme-beta.css がないため、インストールできるテーマがありません。",
 		noManifestFile: "このリポジトリのルートパスには manifest.json がないため、テーマをインストールできません。",
+		unsafeThemeName: (repository: string, themeName: string): string =>
+			`${repository}: テーマの manifest に安全でない名前（「${themeName}」）が指定されているため、このテーマはインストールできません。`,
 		installed: (themeName: string, repository: string): string => `${repository} からテーマ ${themeName} をインストールしました。`,
 		updated: (themeName: string, repository: string): string => `${repository} からテーマ ${themeName} を更新しました。`,
 		removed: (repository: string): string =>

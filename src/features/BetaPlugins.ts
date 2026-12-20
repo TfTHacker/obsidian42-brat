@@ -9,6 +9,7 @@ import { addBetaPluginToList } from "../settings";
 import AddNewPluginModal from "../ui/AddNewPluginModal";
 import { isConnectedToInternet } from "../utils/internetconnection";
 import { toastMessage } from "../utils/notifications";
+import { isNonBratPluginIdCollision, isSafeVaultFolderName } from "../utils/utils";
 import {
 	grabCommmunityPluginList,
 	grabReleaseFileFromRepository,
@@ -38,6 +39,29 @@ export interface GraduatedPlugin {
 	repo: string;
 	installedVersion: string;
 	stableVersion: string;
+}
+
+/**
+ * Options for {@link BetaPlugins.addPlugin}. Only `repositoryPath` is required;
+ * every other field defaults as documented on the method.
+ */
+export interface AddPluginOptions {
+	/** path to GitHub repository formatted as USERNAME/repository */
+	repositoryPath: string;
+	/** true if this is just an update, not an install */
+	updatePluginFiles?: boolean;
+	/** if true (with updatePluginFiles), only check for updates without applying them */
+	seeIfUpdatedOnly?: boolean;
+	/** if true, report when an update did not succeed */
+	reportIfNotUpdated?: boolean;
+	/** if set, install this specific version instead of the manifest-beta.json value */
+	specifyVersion?: string;
+	/** if true, force a reinstall even if the plugin is already installed */
+	forceReinstall?: boolean;
+	/** if true, enable the plugin after install (defaults to the user setting) */
+	enableAfterInstall?: boolean;
+	/** name of the secret in SecretStorage to use as the token for this repo */
+	secretName?: string;
 }
 
 /**
@@ -320,27 +344,21 @@ export default class BetaPlugins {
 	 * Primary function for adding a new beta plugin to Obsidian.
 	 * Also this function is used for updating existing plugins.
 	 *
-	 * @param repositoryPath    - path to GitHub repository formated as USERNAME/repository
-	 * @param updatePluginFiles - true if this is just an update not an install
-	 * @param seeIfUpdatedOnly  - if true, and updatePluginFiles true, will just check for updates, but not do the update. will report to user that there is a new plugin
-	 * @param reportIfNotUpdted - if true, report if an update has not succed
-	 * @param specifyVersion    - if not empty, need to install a specified version instead of the value in manifest-beta.json
-	 * @param forceReinstall    - if true, will force a reinstall of the plugin, even if it is already installed
-	 * @param enableAfterInstall - if true, will enable the plugin after install
-	 * @param privateApiKey     - if not empty, will use the private API key to access the repository, otherwise a PAT from settings will be used if available
+	 * @param options - see {@link AddPluginOptions}
 	 *
 	 * @returns true if succeeds
 	 */
-	async addPlugin(
-		repositoryPath: string,
-		updatePluginFiles = false,
-		seeIfUpdatedOnly = false,
-		reportIfNotUpdted = false,
-		specifyVersion = "",
-		forceReinstall = false,
-		enableAfterInstall = this.plugin.settings.enableAfterInstall,
-		secretName = "", // Name of secret in SecretStorage
-	): Promise<boolean> {
+	async addPlugin(options: AddPluginOptions): Promise<boolean> {
+		const {
+			repositoryPath,
+			updatePluginFiles = false,
+			seeIfUpdatedOnly = false,
+			reportIfNotUpdated = false,
+			specifyVersion = "",
+			forceReinstall = false,
+			enableAfterInstall = this.plugin.settings.enableAfterInstall,
+			secretName = "", // Name of secret in SecretStorage
+		} = options;
 		try {
 			if (this.plugin.settings.debuggingMode) {
 				console.debug(
@@ -348,7 +366,7 @@ export default class BetaPlugins {
 					repositoryPath,
 					updatePluginFiles,
 					seeIfUpdatedOnly,
-					reportIfNotUpdted,
+					reportIfNotUpdated,
 					specifyVersion,
 					forceReinstall,
 					enableAfterInstall,
@@ -373,7 +391,10 @@ export default class BetaPlugins {
 
 			const noticeTimeout = 10;
 			// attempt to get manifest-beta.json
-			let primaryManifest = await this.validateRepository(repositoryPath, true, true, specifyVersion, tokenValue);
+			// Don't report issues on the beta-manifest probe: most plugins have no beta
+			// manifest, so a failure here is expected and would produce a spurious toast
+			// on top of the regular-manifest attempt below.
+			let primaryManifest = await this.validateRepository(repositoryPath, true, false, specifyVersion, tokenValue);
 			const usingBetaManifest: boolean = !!primaryManifest;
 			// attempt to get manifest.json
 			if (!usingBetaManifest) primaryManifest = await this.validateRepository(repositoryPath, false, true, specifyVersion, tokenValue);
@@ -387,6 +408,17 @@ export default class BetaPlugins {
 
 			if (!Object.hasOwn(primaryManifest, "version")) {
 				const msg = `${repositoryPath}\nThe manifest.json file in the latest release or pre-release of the repository does not have a version number in the file. This plugin cannot be installed.`;
+				await this.plugin.log(msg, true);
+				toastMessage(this.plugin, msg, noticeTimeout);
+				return false;
+			}
+
+			// Security: the plugin id is taken verbatim from the remote manifest and is
+			// later concatenated into the install path (.obsidian/plugins/<id>). Reject
+			// ids containing path separators or ".." so a malicious repo cannot escape
+			// the plugins folder and overwrite other plugins or vault files.
+			if (!isSafeVaultFolderName(primaryManifest.id)) {
+				const msg = `${repositoryPath}\nThe manifest.json declares an unsafe plugin id ("${primaryManifest.id}"). This plugin cannot be installed.`;
 				await this.plugin.log(msg, true);
 				toastMessage(this.plugin, msg, noticeTimeout);
 				return false;
@@ -443,7 +475,7 @@ export default class BetaPlugins {
 
 				console.debug("rFiles", rFiles);
 				// if beta, use that manifest, or if there is no manifest in release, use the primaryManifest
-				if (usingBetaManifest || rFiles.manifest === "") rFiles.manifest = JSON.stringify(primaryManifest);
+				if (usingBetaManifest || rFiles.manifest === "") rFiles.manifest = JSON.stringify(primaryManifest, null, 4);
 
 				const manifestObj = JSON.parse(rFiles.manifest ?? "") as PluginManifestEx;
 
@@ -491,7 +523,7 @@ export default class BetaPlugins {
 				}
 
 				if (isIncompatible) {
-					rFiles.manifest = JSON.stringify(manifestObj);
+					rFiles.manifest = JSON.stringify(manifestObj, null, 4);
 				}
 
 				if (this.plugin.settings.debuggingMode) console.debug("BRAT: rFiles.manifest", usingBetaManifest, rFiles);
@@ -508,6 +540,58 @@ export default class BetaPlugins {
 			if (!updatePluginFiles || forceReinstall) {
 				const releaseFiles = await getRelease();
 				if (releaseFiles === null) return false;
+
+				// id-collision protection: the install folder is derived from the release's
+				// self-declared manifest id. Warn (rather than silently overwrite) when a
+				// plugin BRAT does not manage (e.g. one installed from the community store)
+				// already owns this id, but let the user explicitly proceed - e.g. they are
+				// intentionally switching an existing plugin to a BRAT-tracked beta channel
+				// that reuses the same id from a different repository.
+				if (
+					isNonBratPluginIdCollision({
+						pluginId: primaryManifest.id,
+						repositoryPath,
+						installedPluginIds: Object.keys(this.plugin.app.plugins.manifests),
+						bratTrackedRepos: this.plugin.settings.pluginList,
+					})
+				) {
+					const conflictingPluginName = this.plugin.app.plugins.manifests[primaryManifest.id]?.name ?? primaryManifest.id;
+
+					const confirmResult = await confirm({
+						app: this.plugin.app,
+						title: "Plugin id conflict",
+						okButtonText: "Install anyway",
+						message: createFragment((f) => {
+							f.appendText("The id ");
+							f.createEl("code", { text: primaryManifest.id });
+							f.appendText(" is already used by an installed plugin (");
+							f.createEl("strong", { text: conflictingPluginName });
+							f.appendText(") that BRAT does not manage.");
+							f.createEl("br");
+							f.createEl("br");
+							f.appendText("Installing ");
+							f.createEl("code", { text: repositoryPath });
+							f.appendText(" will overwrite it. Only continue if you recognize this repository, e.g. you are switching ");
+							f.createEl("strong", { text: conflictingPluginName });
+							f.appendText(" to a beta channel tracked by BRAT.");
+							f.createEl("br");
+							f.createEl("br");
+							f.appendText("Do you want to install it anyway?");
+						}),
+					});
+
+					if (!confirmResult) {
+						const msg = `${repositoryPath}\nInstall cancelled: id "${primaryManifest.id}" is already used by "${conflictingPluginName}", which BRAT does not manage.`;
+						await this.plugin.log(msg, true);
+						return false;
+					}
+
+					await this.plugin.log(
+						`${repositoryPath}\nUser confirmed overwrite of non-BRAT plugin "${conflictingPluginName}" (id "${primaryManifest.id}").`,
+						true,
+					);
+				}
+
 				await this.writeReleaseFilesToPluginFolder(primaryManifest.id, releaseFiles);
 				addBetaPluginToList(
 					this.plugin,
@@ -552,7 +636,13 @@ export default class BetaPlugins {
 					if ((e as ErrnoType).errno === -4058 || (e as ErrnoType).errno === -2) {
 						// file does not exist, try installing the plugin (seeIfUpdatedOnly must
 						// be false here so the plugin is actually installed, not just checked)
-						await this.addPlugin(repositoryPath, false, false, false, specifyVersion, false, enableAfterInstall, secretName);
+						await this.addPlugin({
+							repositoryPath,
+							seeIfUpdatedOnly: false,
+							specifyVersion,
+							enableAfterInstall,
+							secretName,
+						});
 						// even though failed, return true since install will be attempted
 						return true;
 					}
@@ -617,7 +707,7 @@ export default class BetaPlugins {
 					return true;
 				}
 
-				if (reportIfNotUpdted) {
+				if (reportIfNotUpdated) {
 					toastMessage(this.plugin, `No update available for ${repositoryPath}`, 3);
 				}
 				return true;
@@ -669,20 +759,19 @@ export default class BetaPlugins {
 	async updatePlugin(
 		repositoryPath: string,
 		onlyCheckDontUpdate = false,
-		reportIfNotUpdted = false,
+		reportIfNotUpdated = false,
 		forceReinstall = false,
 		secretName = "",
 	): Promise<boolean> {
-		const result = await this.addPlugin(
+		const result = await this.addPlugin({
 			repositoryPath,
-			true,
-			onlyCheckDontUpdate,
-			reportIfNotUpdted,
-			"",
+			updatePluginFiles: true,
+			seeIfUpdatedOnly: onlyCheckDontUpdate,
+			reportIfNotUpdated,
 			forceReinstall,
-			false,
+			enableAfterInstall: false,
 			secretName,
-		);
+		});
 		if (!result && !onlyCheckDontUpdate) toastMessage(this.plugin, `${repositoryPath}\nUpdate of plugin failed.`);
 		return result;
 	}
