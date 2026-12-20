@@ -9,6 +9,10 @@ bun.lockb
 build
 *.js.map
 
+# test harness artifacts
+tests/.unit-build
+tests/e2e/.backup
+
 # other
 **/.DS_Store
 .impeccable
