@@ -127,7 +127,7 @@ afterEach(() => {
 	__resetSettingComponents();
 });
 
-test("declarative general settings omit the removed stable-theme preference", () => {
+test("declarative general settings keep every general toggle including stable-theme preference", () => {
 	const definitions = definitionsFor(makePlugin());
 	const keys = (definitions[0].items ?? []).flatMap((item) => item.control?.key ? [item.control.key] : []);
 
