@@ -237,9 +237,17 @@ export interface CapturedToggle {
 	onChange?: (value: boolean) => void | Promise<void>;
 }
 
+export interface CapturedText {
+	value: string;
+	placeholder: string;
+	inputEl: { type: string; min: string; validity: { badInput: boolean } };
+	onChange?: (value: string) => void | Promise<void>;
+}
+
 export interface CapturedSetting {
 	name: string;
 	toggles: CapturedToggle[];
+	texts: CapturedText[];
 }
 
 export const __settingComponents: CapturedSetting[] = [];
@@ -267,7 +275,7 @@ export class ToggleComponent {
 }
 
 export class Setting {
-	private readonly captured: CapturedSetting = { name: "", toggles: [] };
+	private readonly captured: CapturedSetting = { name: "", toggles: [], texts: [] };
 
 	constructor(_el: unknown) {
 		__settingComponents.push(this.captured);
@@ -284,6 +292,12 @@ export class Setting {
 		const toggle: CapturedToggle = { value: false };
 		this.captured.toggles.push(toggle);
 		callback(new ToggleComponent(toggle));
+		return this;
+	}
+	addText(callback: (component: TextComponent) => void): this {
+		const text = newCapturedText();
+		this.captured.texts.push(text);
+		callback(new TextComponent(text));
 		return this;
 	}
 	addButton(): this {
@@ -318,7 +332,38 @@ export class FuzzySuggestModal<T> {
 		this.scope = { register: () => {} };
 	}
 }
-export class TextComponent {}
+function newCapturedText(): CapturedText {
+	return {
+		value: "",
+		placeholder: "",
+		inputEl: { type: "text", min: "", validity: { badInput: false } },
+	};
+}
+
+export class TextComponent {
+	readonly inputEl: CapturedText["inputEl"];
+	private readonly captured: CapturedText;
+
+	constructor(captured: CapturedText = newCapturedText()) {
+		this.captured = captured;
+		this.inputEl = captured.inputEl;
+	}
+
+	setPlaceholder(placeholder: string): this {
+		this.captured.placeholder = placeholder;
+		return this;
+	}
+
+	setValue(value: string): this {
+		this.captured.value = value;
+		return this;
+	}
+
+	onChange(handler: (value: string) => void | Promise<void>): this {
+		this.captured.onChange = handler;
+		return this;
+	}
+}
 
 export class TFile {}
 

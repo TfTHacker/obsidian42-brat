@@ -278,7 +278,7 @@ test("switching an installed beta to stable in the edit window does not downgrad
 	);
 	assert.equal(h.installedVersion(), "2.0.0-beta.1");
 	assert.equal(h.tracked()?.releaseChannel, "stable");
-	assert.match(__notices[0]?.message ?? "", /stays installed until a newer stable release/);
+	assert.match(__notices[0]?.message ?? "", /latest stable release \(1\.1\.0\), so it stays installed/);
 });
 
 test("setting the release type back to default clears the plugin's own choice", async () => {

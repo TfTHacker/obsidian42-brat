@@ -6,6 +6,7 @@ import {
 	__setApiVersion,
 	__settingComponents,
 	type ExtraButtonComponent,
+	Setting as ObsidianSetting,
 	type Setting,
 	type SettingGroup,
 } from "obsidian";
@@ -197,4 +198,44 @@ test("legacy display exposes the same general toggles as declarative settings", 
 	}
 
 	assert.deepEqual(changedKeys, GENERAL_SETTING_KEYS);
+});
+
+test("legacy display saves valid minimum release ages and ignores invalid input", async () => {
+	const plugin = makePlugin();
+	const tab = new BratSettingsTab(plugin.app, plugin);
+	(tab as unknown as { containerEl: unknown }).containerEl = { empty: () => {}, addClass: () => {} };
+
+	tab.display();
+	const fields = __settingComponents.flatMap((setting) => setting.texts);
+	assert.equal(fields.length, 1, "the general settings have one minimum release age field");
+	const field = fields[0];
+	assert.equal(field.inputEl.type, "number");
+	assert.equal(field.value, "0");
+	assert.ok(field.onChange);
+
+	await field.onChange("7");
+	assert.equal(plugin.settings.minimumReleaseAgeDays, 7);
+	await field.onChange("0.5");
+	assert.equal(plugin.settings.minimumReleaseAgeDays, 0.5);
+	await field.onChange("-1");
+	assert.equal(plugin.settings.minimumReleaseAgeDays, 0.5);
+	field.inputEl.validity.badInput = true;
+	await field.onChange("");
+	assert.equal(plugin.settings.minimumReleaseAgeDays, 0.5);
+	field.inputEl.validity.badInput = false;
+	await field.onChange("");
+	assert.equal(plugin.settings.minimumReleaseAgeDays, 0);
+});
+
+test("declarative general settings render the minimum release age field", async () => {
+	const plugin = makePlugin();
+	plugin.settings.minimumReleaseAgeDays = 3;
+	const renderers = (definitionsFor(plugin)[0].items ?? []).flatMap((item) => (item.render ? [item.render] : []));
+	assert.equal(renderers.length, 1);
+
+	renderers[0](new ObsidianSetting(null) as unknown as Setting, {} as SettingGroup);
+	const field = __settingComponents.flatMap((setting) => setting.texts)[0];
+	assert.equal(field?.value, "3");
+	await field?.onChange?.("10");
+	assert.equal(plugin.settings.minimumReleaseAgeDays, 10);
 });
