@@ -13,6 +13,10 @@ export default tseslint.config(
 		"package.json",
 		"package-lock.json",
 		"tsconfig.json",
+		// Test harness: headless unit tests import an esbuild-aliased
+		// `obsidian` mock, and the e2e/unit runners are plain Node scripts.
+		"tests",
+		"scripts",
 	]),
 	{
 		languageOptions: {
