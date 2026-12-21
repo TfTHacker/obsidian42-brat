@@ -6,6 +6,7 @@ import BratPlugin from "../../src/main";
 import { DEFAULT_SETTINGS, type Settings } from "../../src/settings";
 import AddNewPluginModal from "../../src/ui/AddNewPluginModal";
 import AddNewTheme from "../../src/ui/AddNewTheme";
+import PluginCommands from "../../src/ui/PluginCommands";
 
 function makePlugin(data: unknown = null): BratPlugin {
 	const app = {
@@ -147,4 +148,32 @@ test("obsidianProtocolHandler opens AddNewTheme with the repository address", ()
 	assert.equal(modals.themeModals[0].plugin, plugin);
 	assert.equal(modals.themeModals[0].address, "owner/theme");
 	assert.deepEqual(__notices, []);
+});
+
+test("adding from a link or a command refreshes the settings", () => {
+	const plugin = makePlugin();
+	let refreshes = 0;
+	(plugin as unknown as { settingsTab: { update: () => void } }).settingsTab = { update: () => void refreshes++ };
+	const { bratCommands } = new PluginCommands(plugin);
+	const runCommand = (id: string) => {
+		const command = bratCommands.find((candidate) => candidate.id === id);
+		assert.ok(command, `command ${id} must exist`);
+		command.callback();
+	};
+	const modals = captureModalOpens();
+	try {
+		plugin.obsidianProtocolHandler(protocolParams({ action: "brat", plugin: "owner/plugin" }));
+		plugin.obsidianProtocolHandler(protocolParams({ action: "brat", theme: "owner/theme" }));
+		runCommand("AddBetaPlugin");
+		runCommand("GrabBetaTheme");
+	} finally {
+		modals.restore();
+	}
+
+	const opened = [...modals.pluginModals, ...modals.themeModals];
+	assert.equal(opened.length, 4);
+	for (const [index, modal] of opened.entries()) {
+		modal.onSubmitted?.();
+		assert.equal(refreshes, index + 1, "a successful add must update the settings lists");
+	}
 });
