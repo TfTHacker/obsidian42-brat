@@ -616,8 +616,8 @@ export default class BetaPlugins {
 					specifyVersion,
 					isIncompatible,
 					secretName, // Store secret name in settings
+					primaryManifest.id,
 				);
-				updatePluginId(this.plugin, repositoryPath, primaryManifest.id);
 				if (enableAfterInstall) {
 					const { plugins } = this.plugin.app;
 					const pluginTargetFolderPath = normalizePath(`${plugins.getPluginFolder()}/${primaryManifest.id}`);

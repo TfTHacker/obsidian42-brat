@@ -67,6 +67,7 @@ export const DEFAULT_SETTINGS: Settings = {
  * @param  specifyVersion  - if the plugin needs to stay at the frozen version, we need to also record the version
  * @param  isIncompatible - if the plugin is incompatible
  * @param  secretName - optional: name of secret in SecretStorage for this repo
+ * @param  pluginId - optional: id in the manifest of the installed plugin
  */
 export function addBetaPluginToList(
 	plugin: BratPlugin,
@@ -74,6 +75,7 @@ export function addBetaPluginToList(
 	specifyVersion = "latest",
 	isIncompatible = false,
 	secretName = "",
+	pluginId?: string,
 ): void {
 	if (!plugin.settings.pluginList.contains(repositoryPath)) {
 		plugin.settings.pluginList.unshift(repositoryPath);
@@ -90,6 +92,7 @@ export function addBetaPluginToList(
 			token: undefined, // Don't store token in settings
 			tokenName: secretName || existingFrozenPlugin.tokenName,
 			isIncompatible: isIncompatible || undefined,
+			pluginId: pluginId ?? existingFrozenPlugin.pluginId,
 		});
 	} else {
 		plugin.settings.pluginSubListFrozenVersion.unshift({
@@ -98,6 +101,7 @@ export function addBetaPluginToList(
 			token: undefined, // Don't store token in settings
 			tokenName: secretName || undefined,
 			isIncompatible: isIncompatible || undefined,
+			pluginId,
 		});
 	}
 	// Every branch above mutates settings, so always persist.
