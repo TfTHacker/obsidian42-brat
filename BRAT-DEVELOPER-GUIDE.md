@@ -142,3 +142,5 @@ Use this list to manage beta themes tracked by BRAT.
 > [!NOTE]
 > Removing a plugin or theme from BRAT tracking does not uninstall it from your vault.
 > Remove installed plugins from Settings > Community plugins and installed themes from Settings > Appearance.
+
+Contributions to BRAT itself are covered in [CONTRIBUTING.md](CONTRIBUTING.md).
