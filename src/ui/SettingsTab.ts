@@ -864,7 +864,7 @@ export class BratSettingsTab extends PluginSettingTab {
 			btn
 				.setIcon("cross")
 				.setTooltip(text.remove)
-				.setWarning()
+				.setDestructive()
 				.onClick(async () => {
 					if (!isConfirming) {
 						isConfirming = true;
