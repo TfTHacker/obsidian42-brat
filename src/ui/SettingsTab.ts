@@ -10,7 +10,7 @@ import type {
 	SettingGroupItem,
 	ToggleComponent,
 } from "obsidian";
-import { PluginSettingTab, requireApiVersion, SecretComponent as SecretComponentClass, Setting, SettingGroup } from "obsidian";
+import { PluginSettingTab, SecretComponent as SecretComponentClass, Setting, SettingGroup } from "obsidian";
 import { type GitHubTokenInfo, validateGitHubToken } from "../features/githubUtils";
 import { themeDelete } from "../features/themes";
 import { getTranslations } from "../i18n";
@@ -729,7 +729,7 @@ export class BratSettingsTab extends PluginSettingTab {
 		if (!trackedPlugin?.version || trackedPlugin.version === "latest") {
 			setting.addButton((btn: ButtonComponent) => {
 				if (isSecretMissing) {
-					btn.setIcon("sync").setTooltip(text.secretMissingTooltip(secretName)).setWarning().setDisabled(true);
+					btn.setIcon("sync").setTooltip(text.secretMissingTooltip(secretName)).setDestructive().setDisabled(true);
 				} else {
 					btn
 						.setIcon("sync")
@@ -745,7 +745,7 @@ export class BratSettingsTab extends PluginSettingTab {
 			btn.setIcon("edit").setTooltip(text.changeVersionAndUpdateSettings);
 
 			if (isSecretMissing) {
-				btn.setWarning();
+				btn.setDestructive();
 			}
 
 			btn.onClick(() => {
@@ -764,7 +764,7 @@ export class BratSettingsTab extends PluginSettingTab {
 			btn
 				.setIcon("cross")
 				.setTooltip(text.removeThisBetaPlugin)
-				.setWarning()
+				.setDestructive()
 				.onClick(() => {
 					if (btn.buttonEl.textContent === "") {
 						btn.setButtonText(text.confirmRemoval);
@@ -793,7 +793,7 @@ export class BratSettingsTab extends PluginSettingTab {
 			btn
 				.setIcon("cross")
 				.setTooltip(text.deleteThisBetaTheme)
-				.setWarning()
+				.setDestructive()
 				.onClick(() => {
 					if (btn.buttonEl.textContent === "") {
 						btn.setButtonText(text.confirmRemoval);
@@ -864,11 +864,7 @@ export class BratSettingsTab extends PluginSettingTab {
 		};
 	}
 
-	private createListSearch(placeholder: string): SettingDefinitionGroup<BratSettingsKey>["search"] | undefined {
-		if (!requireApiVersion("1.13.1")) {
-			return undefined;
-		}
-
+	private createListSearch(placeholder: string): SettingDefinitionGroup<BratSettingsKey>["search"] {
 		return {
 			placeholder,
 			match: (def: SettingDefinition, query: string) => {
