@@ -1,4 +1,4 @@
-// @odh:template tests/e2e/run-obsidian-cli.mjs v2
+// @odh:template tests/e2e/run-obsidian-cli.mjs v4
 /**
  * E2E checks for the plugin against a LIVE Obsidian instance, driven through the
  * Obsidian CLI (`obsidian`). This is layer 2 of the harness: only behaviour that
@@ -120,12 +120,18 @@ async function poll(probe, wanted, attempts = 20, delay = 250) {
 	return last;
 }
 
-/** Parse captured console lines, which Obsidian formats as "14:25:39 [ERROR] …". */
+/**
+ * Parse captured console lines, which Obsidian formats as "14:25:39 [ERROR] …".
+ *
+ * The buffer also records the CLI's own traffic ("Received CLI command {…}"),
+ * which is not console output and would otherwise land as UNKNOWN noise.
+ */
 function parseConsole(output) {
 	return output
 		.split("\n")
 		.map((line) => line.trim())
 		.filter(Boolean)
+		.filter((line) => !/Received CLI command|^Cleared \d+ console messages|^No console messages captured\.$/.test(line))
 		.map((line) => {
 			const match = line.match(/\[(ERROR|WARN|INFO|DEBUG|LOG)\]\s*(.*)$/i);
 			return match
@@ -312,19 +318,30 @@ async function installArtifacts(dir) {
 }
 
 /**
- * Whether the CLI can capture console output.
+ * Start console capture, and hand back a reader for it.
  *
- * `dev:debug on` attaches a CDP debugger that pauses the app's JS thread, so
- * every later CLI call blocks: it is unusable as a fixture. Capture is therefore
- * probed, and the console assertions report themselves skipped when it is
- * absent. A skipped check is honest; a check that passes on an empty buffer is
- * not.
+ * `dev:console` shows a buffer that fills only while a CDP debugger is
+ * attached, so `dev:debug on` is the switch that turns capture on. Measured on
+ * Obsidian 1.13: the debugger does not pause the renderer — an uncaught async
+ * throw while attached leaves the app answering `eval` in milliseconds — and
+ * capture survives a plugin reload. One attach therefore covers the load whose
+ * warnings matter. Detach in the run's `finally`; leaving it on changes nothing
+ * visible, but it is not the state the developer left the app in.
  */
-function consoleCaptureAvailable() {
+function enableConsoleCapture() {
+	vaultCli("dev:debug", "on");
 	const probe = vaultCli("dev:console", "limit=1").stdout;
-	// "Debugger not attached" means the command works but is idle; "not found"
-	// means this build has no console command at all. Neither can capture.
-	return !/Debugger not attached|not found/i.test(probe);
+	const ok = !/Debugger not attached|not found|Unknown command/i.test(probe);
+	return {
+		ok,
+		entries(level) {
+			if (!ok) return [];
+			const args = level ? [`level=${level}`, "limit=200"] : ["limit=200"];
+			const { stdout } = vaultCli("dev:console", ...args);
+			if (/Debugger not attached/i.test(stdout)) return [];
+			return parseConsole(stdout);
+		},
+	};
 }
 
 /** Read one line from the terminal, or return null after `timeout` ms. */
@@ -477,9 +494,9 @@ async function main() {
 		}
 	}
 
-	// Console capture is unavailable where `dev:debug on` freezes the app; probe
-	// once, and let console assertions skip rather than pass on an empty buffer.
-	const consoleCapture = consoleCaptureAvailable();
+	// Console capture needs a debugger attached; it does not stall the app and it
+	// survives the reload below, so turn it on before the plugin loads.
+	const capture = enableConsoleCapture();
 	const ctx = {
 		config,
 		pluginId: PLUGIN_ID,
@@ -497,7 +514,8 @@ async function main() {
 		// A repo check that needs the network branches on this instead of
 		// reading argv itself.
 		network: NETWORK_OPT_IN,
-		consoleCapture,
+		consoleCapture: capture.ok,
+		consoleEntries: capture.entries,
 		readPluginFile: (name) => readFile(path.join(vaultPluginDir, name), "utf8"),
 		repoRoot,
 	};
@@ -562,17 +580,13 @@ async function main() {
 		});
 
 		await check("no unexpected error-level console output", async () => {
-			const { stdout } = vaultCli("dev:console", "level=error");
-			if (!stdout) return;
-			if (!consoleCapture) skip("console capture unavailable in this Obsidian build");
-			if (stdout === "No console messages captured.") return;
-			const entries = parseConsole(stdout);
+			if (!capture.ok) skip("dev:console cannot capture in this Obsidian build");
+			const entries = capture.entries("error");
+			if (entries.length === 0) return;
 			const allow = (config.e2e.allowConsoleErrors || []).map((pattern) => new RegExp(pattern));
 			// UNKNOWN means a line the parser could not classify: that is a harness
 			// problem, not a clean console.
-			const unexpected = entries.filter(
-				(entry) => entry.level !== "INFO" && entry.level !== "LOG" && !allow.some((re) => re.test(entry.message)),
-			);
+			const unexpected = entries.filter((entry) => !allow.some((re) => re.test(entry.message)));
 			if (unexpected.length > 0) {
 				fail(
 					`${unexpected.length} unexpected console line(s):\n  ` +
@@ -606,6 +620,8 @@ async function main() {
 		vaultCli("plugin:reload", `id=${PLUGIN_ID}`);
 		vaultCli("dev:errors", "clear");
 		vaultCli("dev:console", "clear");
+		// Leave the app as the developer had it, even when a check threw.
+		if (capture.ok) vaultCli("dev:debug", "off");
 
 		if (vaultMode === "ephemeral") {
 			// Deregister, delete the throwaway vault, and put the user back in the

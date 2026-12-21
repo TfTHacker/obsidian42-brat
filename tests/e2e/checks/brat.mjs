@@ -338,11 +338,18 @@ export const checks = [
 	{
 		name: "no BRAT warnings in console",
 		async run(ctx) {
-			if (!ctx.consoleCapture) ctx.skip("console capture unavailable in this Obsidian build");
-			const warningOutput = ctx.vaultCli("dev:console", "level=warn").stdout;
-			const warnings = warningOutput.split("\n").filter((line) => line.includes("[WARN]"));
-			const bratWarnings = warnings.filter((line) => /BRAT|obsidian42-brat/i.test(line));
-			if (bratWarnings.length > 0) ctx.fail(`BRAT console warnings: ${bratWarnings.slice(0, 10).join("\n")}`);
+			if (!ctx.consoleCapture) ctx.skip("dev:console cannot capture in this Obsidian build");
+			const allow = (ctx.config.e2e.allowConsoleWarnings || []).map((pattern) => new RegExp(pattern));
+			const warnings = ctx
+				.consoleEntries("warn")
+				.filter((entry) => /BRAT|obsidian42-brat/i.test(entry.message))
+				.filter((entry) => !allow.some((re) => re.test(entry.message)));
+			if (warnings.length > 0) {
+				ctx.fail(
+					`BRAT console warnings:\n  ` +
+						warnings.slice(0, 10).map((entry) => `[${entry.level}] ${entry.message}`).join("\n  "),
+				);
+			}
 		},
 	},
 ];
