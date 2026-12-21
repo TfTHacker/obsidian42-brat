@@ -31,6 +31,7 @@ const GENERAL_SETTING_KEYS = [
 	"enableAfterInstall",
 	"updateAtStartup",
 	"updateThemesAtStartup",
+	"updateSnippetsAtStartup",
 	"preferStableThemeCss",
 	"selectLatestPluginVersionByDefault",
 	"allowIncompatiblePlugins",
@@ -134,11 +135,11 @@ test("declarative general settings keep every general toggle including stable-th
 	assert.deepEqual(keys, GENERAL_SETTING_KEYS);
 });
 
-test("plugin and theme list searches remain available below the former API gate", () => {
+test("plugin, theme and snippet list searches remain available below the former API gate", () => {
 	__setApiVersion("1.12.0");
 	const lists = definitionsFor(makePlugin()).filter((definition) => definition.type === "list");
 
-	assert.equal(lists.length, 2);
+	assert.equal(lists.length, 3);
 	for (const list of lists) {
 		assert.ok(list.search, "every settings list must expose search on the new baseline");
 		assert.equal(list.search.match({ name: "Owner/Example" }, " example "), true);
@@ -176,6 +177,18 @@ test("theme removal uses destructive styling", () => {
 	assert.ok(removeButton, "theme must have a removal button");
 	assert.equal(removeButton.destructiveCalls, 1);
 	assert.equal(removeButton.warningCalls, 0);
+});
+
+test("snippet list shows each tracked snippet with a removal button", () => {
+	const plugin = makePlugin();
+	plugin.settings.snippetsList = [{ repo: "owner/snippets", path: "css/a.css", checksums: [] }];
+	const lists = definitionsFor(plugin).filter((definition) => definition.type === "list");
+	const snippetItem = lists[2].items?.find((item) => item.name === "owner/snippets/css/a.css");
+	assert.ok(snippetItem?.render, "tracked snippet must have a declarative renderer");
+
+	const setting = new FakeSetting();
+	snippetItem.render(setting as unknown as Setting, {} as SettingGroup);
+	assert.deepEqual(setting.buttons.map((button) => button.icon), ["cross"]);
 });
 
 test("legacy display exposes the same general toggles as declarative settings", async () => {
