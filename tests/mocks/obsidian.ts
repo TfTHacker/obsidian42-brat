@@ -148,7 +148,7 @@ export const Platform = {
 
 // --- API version ----------------------------------------------------------
 
-export let apiVersion = "1.11.4";
+export let apiVersion = "1.13.4";
 
 export function __setApiVersion(version: string): void {
 	apiVersion = version;
@@ -232,15 +232,58 @@ export class ButtonComponent {
 	}
 }
 
+export interface CapturedToggle {
+	value: boolean;
+	onChange?: (value: boolean) => void | Promise<void>;
+}
+
+export interface CapturedSetting {
+	name: string;
+	toggles: CapturedToggle[];
+}
+
+export const __settingComponents: CapturedSetting[] = [];
+
+export function __resetSettingComponents(): void {
+	__settingComponents.length = 0;
+}
+
+export class ToggleComponent {
+	private readonly captured: CapturedToggle = { value: false };
+
+	constructor(captured?: CapturedToggle) {
+		if (captured) this.captured = captured;
+	}
+
+	setValue(value: boolean): this {
+		this.captured.value = value;
+		return this;
+	}
+
+	onChange(handler: (value: boolean) => void | Promise<void>): this {
+		this.captured.onChange = handler;
+		return this;
+	}
+}
+
 export class Setting {
-	constructor(_el: unknown) {}
-	setName(): this {
+	private readonly captured: CapturedSetting = { name: "", toggles: [] };
+
+	constructor(_el: unknown) {
+		__settingComponents.push(this.captured);
+	}
+
+	setName(name: string): this {
+		this.captured.name = name;
 		return this;
 	}
 	setDesc(): this {
 		return this;
 	}
-	addToggle(): this {
+	addToggle(callback: (component: ToggleComponent) => void): this {
+		const toggle: CapturedToggle = { value: false };
+		this.captured.toggles.push(toggle);
+		callback(new ToggleComponent(toggle));
 		return this;
 	}
 	addButton(): this {
@@ -255,6 +298,12 @@ export class SecretComponent {}
 export class SettingGroup {
 	constructor(_el: unknown) {}
 	setHeading(): this {
+		return this;
+	}
+	addSearch(): this {
+		return this;
+	}
+	addSetting(): this {
 		return this;
 	}
 }

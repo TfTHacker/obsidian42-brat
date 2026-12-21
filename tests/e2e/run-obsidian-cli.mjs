@@ -595,15 +595,38 @@ async function main() {
 			);
 		});
 
-		// 18. No error-level console output after all operations
-		await check("error-level console is empty after operations", async () => {
-			const { stdout } = vaultCli("dev:console", "level=error");
-			if (
-				stdout &&
-				stdout !== "No console messages captured." &&
-				hasErrorMark(stdout)
-			) {
-				fail(`console errors captured: ${stdout.split("\n").slice(0, 5).join("\n")}`);
+		// 18. No unexpected error-level console output after all operations.
+		// dev:debug is on, so the console buffer captures all levels. The fixture
+		// repositories are fake and deliberately produce GitHub 404s; any other
+		// error is a failure.
+		await check("no unexpected error-level console output", async () => {
+			const errorOutput = vaultCli("dev:console", "level=error").stdout;
+			const errors = errorOutput
+				.split("\n")
+				.filter((line) => line.includes("[ERROR]"));
+			const unexpectedErrors = errors.filter(
+				(line) => !/GitHub request failed: .*"status":"404"/.test(line),
+			);
+			if (unexpectedErrors.length > 0) {
+				fail(`unexpected console errors: ${unexpectedErrors.slice(0, 10).join("\n")}`);
+			}
+			if (errors.length > 0) {
+				console.log(`  (allowed fixture 404 errors: ${errors.length})`);
+			}
+		});
+
+		// 19. No BRAT warnings. Other plugins may log their own warnings.
+		await check("no BRAT warnings in console", async () => {
+			const warningOutput = vaultCli("dev:console", "level=warn").stdout;
+			const warnings = warningOutput
+				.split("\n")
+				.filter((line) => line.includes("[WARN]"));
+			const bratWarnings = warnings.filter((line) => /BRAT|obsidian42-brat/i.test(line));
+			if (bratWarnings.length > 0) {
+				fail(`BRAT console warnings: ${bratWarnings.slice(0, 10).join("\n")}`);
+			}
+			if (warnings.length > 0) {
+				console.log(`  (non-BRAT warnings ignored: ${warnings.length})`);
 			}
 		});
 
