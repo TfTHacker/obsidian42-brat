@@ -156,8 +156,10 @@ test("missing-secret and removal plugin buttons use destructive styling", () => 
 
 	const setting = new FakeSetting();
 	repositoryItem.render(setting as unknown as Setting, {} as SettingGroup);
-	assert.deepEqual(setting.buttons.map((button) => button.icon), ["sync", "edit", "cross"]);
-	for (const button of setting.buttons) {
+	assert.deepEqual(setting.buttons.map((button) => button.icon), ["sync", "pause", "edit", "cross"]);
+	const pauseButton = setting.buttons.find((button) => button.icon === "pause");
+	assert.equal(pauseButton?.destructiveCalls, 0, "pause must not use destructive styling");
+	for (const button of setting.buttons.filter((candidate) => candidate !== pauseButton)) {
 		assert.equal(button.destructiveCalls, 1, `${button.icon} must use setDestructive()`);
 		assert.equal(button.warningCalls, 0, `${button.icon} must not use legacy setWarning()`);
 	}
