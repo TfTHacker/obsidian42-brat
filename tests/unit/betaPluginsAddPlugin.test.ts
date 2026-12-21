@@ -264,7 +264,7 @@ async function withConfirm<T>(
 afterEach(() => {
 	__resetRequestUrl();
 	__resetNotices();
-	__setApiVersion("1.11.4");
+	__setApiVersion("1.13.4");
 });
 
 test("addPlugin installs release files, tracks the repository, enables it, and reports success", async () => {
@@ -378,7 +378,7 @@ test("addPlugin installs an incompatible pinned release after confirmation and r
 		assert.equal(calls.length, 1);
 	});
 	const manifest = JSON.parse(h.files.get(`${FOLDER}/manifest.json`) ?? "{}");
-	assert.equal(manifest.minAppVersion, "1.11.4");
+	assert.equal(manifest.minAppVersion, "1.13.4");
 	assert.deepEqual(manifest.brat, {
 		isIncompatible: true,
 		minAppVersionOriginal: "99.0.0",
