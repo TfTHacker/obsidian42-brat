@@ -7,9 +7,7 @@ const MARK_CLASS = "brat-tracked-plugin";
  */
 export default class TrackedPluginMarks {
 	// Obsidian adds a new entry whenever a plugin is enabled or reloaded
-	private readonly observer = new MutationObserver(() => {
-		this.refresh();
-	});
+	private observer: MutationObserver | null = null;
 
 	private isStopped = false;
 
@@ -17,13 +15,18 @@ export default class TrackedPluginMarks {
 
 	start(): void {
 		const container = this.getContainer();
-		if (container && !this.isStopped) this.observer.observe(container, { childList: true });
+		if (container && !this.isStopped) {
+			this.observer ??= new MutationObserver(() => {
+				this.refresh();
+			});
+			this.observer.observe(container, { childList: true });
+		}
 		this.refresh();
 	}
 
 	stop(): void {
 		this.isStopped = true;
-		this.observer.disconnect();
+		this.observer?.disconnect();
 		for (const entry of this.getEntries()) entry.removeClass(MARK_CLASS);
 	}
 
