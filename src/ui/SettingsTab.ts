@@ -697,6 +697,7 @@ export class BratSettingsTab extends PluginSettingTab {
 	/** Redraws the settings on Obsidian versions without setting definitions, keeping the scroll position */
 	private redisplay(): void {
 		const { scrollTop } = this.containerEl;
+		// eslint-disable-next-line @typescript-eslint/no-deprecated -- display() is the whole settings page on Obsidian before 1.13
 		this.display();
 		this.containerEl.scrollTop = scrollTop;
 	}

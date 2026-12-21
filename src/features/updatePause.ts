@@ -25,6 +25,11 @@ export const getUpdatePause = (plugin: BratPlugin, type: UpdatePause["type"], re
 export const isAllowedByPause = (plugin: BratPlugin, type: UpdatePause["type"], repo: string, action: PauseException): boolean =>
 	getUpdatePause(plugin, type, repo)?.exceptions.includes(action) ?? true;
 
+/** Ends a plugin's or theme's pause without saving, for callers that save the settings themselves */
+export const removeUpdatePause = (plugin: BratPlugin, type: UpdatePause["type"], repo: string): void => {
+	plugin.settings.pausedUpdates = plugin.settings.pausedUpdates.filter((pause) => pause.type !== type || pause.repo !== repo);
+};
+
 /**
  * Pauses a plugin's or theme's updates, or ends the pause
  *
@@ -34,7 +39,7 @@ export const isAllowedByPause = (plugin: BratPlugin, type: UpdatePause["type"], 
  * @param exceptions - what the pause lets through, or null to end the pause
  */
 export const setUpdatePause = (plugin: BratPlugin, type: UpdatePause["type"], repo: string, exceptions: PauseException[] | null): void => {
-	const others = plugin.settings.pausedUpdates.filter((pause) => pause.type !== type || pause.repo !== repo);
-	plugin.settings.pausedUpdates = exceptions ? [...others, { type, repo, exceptions }] : others;
+	removeUpdatePause(plugin, type, repo);
+	if (exceptions) plugin.settings.pausedUpdates = [...plugin.settings.pausedUpdates, { type, repo, exceptions }];
 	void plugin.saveSettings();
 };

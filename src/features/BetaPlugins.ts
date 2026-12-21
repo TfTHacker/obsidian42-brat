@@ -17,7 +17,7 @@ import {
 	isPrivateRepo,
 	type Release,
 } from "./githubUtils";
-import { isAllowedByPause, setUpdatePause } from "./updatePause";
+import { isAllowedByPause, removeUpdatePause } from "./updatePause";
 
 /**
  * all the files needed for a plugin based on the release files are hre
@@ -838,7 +838,7 @@ export default class BetaPlugins {
 	deletePlugin(repositoryPath: string): void {
 		const msg = `Removed ${repositoryPath} from BRAT plugin list`;
 		void this.plugin.log(msg, true);
-		setUpdatePause(this.plugin, "plugin", repositoryPath, null);
+		removeUpdatePause(this.plugin, "plugin", repositoryPath);
 		this.plugin.settings.pluginList = this.plugin.settings.pluginList.filter((b) => b !== repositoryPath);
 		this.plugin.settings.pluginSubListFrozenVersion = this.plugin.settings.pluginSubListFrozenVersion.filter(
 			(b) => b.repo !== repositoryPath,

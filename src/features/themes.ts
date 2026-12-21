@@ -7,7 +7,7 @@ import { isConnectedToInternet } from "../utils/internetconnection";
 import { toastMessage } from "../utils/notifications";
 import { isSafeVaultFolderName } from "../utils/utils";
 import { checksumForString, grabChecksumOfThemeCssFile, grabCommmunityThemeCssFile, grabCommmunityThemeManifestFile } from "./githubUtils";
-import { isAllowedByPause, setUpdatePause } from "./updatePause";
+import { isAllowedByPause, removeUpdatePause } from "./updatePause";
 
 type ThemeCssFile = "theme.css" | "theme-beta.css";
 
@@ -161,7 +161,7 @@ export const themesCheckAndUpdates = async (
  */
 export const themeDelete = (plugin: BratPlugin, cssGithubRepository: string): void => {
 	const text = getTranslations().themeMessages;
-	setUpdatePause(plugin, "theme", cssGithubRepository, null);
+	removeUpdatePause(plugin, "theme", cssGithubRepository);
 	plugin.settings.themesList = plugin.settings.themesList.filter((t) => t.repo !== cssGithubRepository);
 	void plugin.saveSettings();
 	const msg = text.removed(cssGithubRepository);
