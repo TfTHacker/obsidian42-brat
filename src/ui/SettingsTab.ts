@@ -436,6 +436,7 @@ export class BratSettingsTab extends PluginSettingTab {
 
 				this.addThemeReleaseAgeButton(themeSettingContainer, bp, () => {
 					const { scrollTop } = this.containerEl;
+					// eslint-disable-next-line @typescript-eslint/no-deprecated -- display() is the whole settings page on Obsidian before 1.13
 					this.display();
 					this.containerEl.scrollTop = scrollTop;
 				});
