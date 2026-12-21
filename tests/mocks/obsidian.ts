@@ -319,6 +319,7 @@ export class FuzzySuggestModal<T> {
 	}
 }
 export class TextComponent {}
+export class SearchComponent {}
 
 export class TFile {}
 
