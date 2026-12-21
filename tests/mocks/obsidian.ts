@@ -244,8 +244,12 @@ export interface CapturedSetting {
 
 export const __settingComponents: CapturedSetting[] = [];
 
+/** Headings of every SettingGroup created since the last reset. */
+export const __settingGroupHeadings: string[] = [];
+
 export function __resetSettingComponents(): void {
 	__settingComponents.length = 0;
+	__settingGroupHeadings.length = 0;
 }
 
 export class ToggleComponent {
@@ -297,7 +301,8 @@ export class Setting {
 export class SecretComponent {}
 export class SettingGroup {
 	constructor(_el: unknown) {}
-	setHeading(): this {
+	setHeading(heading: string): this {
+		__settingGroupHeadings.push(heading);
 		return this;
 	}
 	addSearch(): this {
