@@ -216,18 +216,32 @@ export class Modal {
 	onClose(): void {}
 }
 
+export interface CapturedButton {
+	text: string;
+	onClick?: (event: Event) => void;
+}
+
+/** Every standalone ButtonComponent created since the last __resetSettingComponents(). */
+export const __buttonComponents: CapturedButton[] = [];
+
 export class ButtonComponent {
-	constructor(_el: unknown) {}
+	private readonly captured: CapturedButton = { text: "" };
+
+	constructor(_el: unknown) {
+		__buttonComponents.push(this.captured);
+	}
 	setClass(): this {
 		return this;
 	}
-	setButtonText(): this {
+	setButtonText(text: string): this {
+		this.captured.text = text;
 		return this;
 	}
 	setCta(): this {
 		return this;
 	}
-	onClick(): this {
+	onClick(handler: (event: Event) => void): this {
+		this.captured.onClick = handler;
 		return this;
 	}
 }
@@ -250,6 +264,7 @@ export const __settingGroupHeadings: string[] = [];
 export function __resetSettingComponents(): void {
 	__settingComponents.length = 0;
 	__settingGroupHeadings.length = 0;
+	__buttonComponents.length = 0;
 }
 
 export class ToggleComponent {
@@ -291,6 +306,9 @@ export class Setting {
 		return this;
 	}
 	addButton(): this {
+		return this;
+	}
+	addText(): this {
 		return this;
 	}
 	setHeading(): this {

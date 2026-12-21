@@ -69,7 +69,9 @@ export default class AddNewTheme extends Modal {
 			});
 
 			formEl.createDiv("modal-button-container", (buttonContainerEl) => {
-				new ButtonComponent(buttonContainerEl).setButtonText(text.addBetaPluginModal.buttons.neverMind).onClick(() => {
+				new ButtonComponent(buttonContainerEl).setButtonText(text.addBetaPluginModal.buttons.neverMind).onClick((e: Event) => {
+					// Buttons in a form submit it by default, which reloads Obsidian while the dialog animates closed on phones.
+					e.preventDefault();
 					this.close();
 				});
 
