@@ -33,6 +33,7 @@ const GENERAL_SETTING_KEYS = [
 	"updateThemesAtStartup",
 	"preferStableThemeCss",
 	"selectLatestPluginVersionByDefault",
+	"stableReleasesOnly",
 	"allowIncompatiblePlugins",
 ];
 
