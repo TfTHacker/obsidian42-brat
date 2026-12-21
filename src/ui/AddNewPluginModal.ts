@@ -539,6 +539,9 @@ export default class AddNewPluginModal extends Modal {
 		try {
 			const versions = await fetchReleaseVersions(scrubbedAddress, this.plugin.settings.debuggingMode, this.getTokenValue());
 
+			// The address changed while loading: a newer request fills the list
+			if (scrubbedAddress !== scrubRepositoryUrl(this.address)) return;
+
 			if (versions && versions.length > 0) {
 				// Add valid-repository class
 				validateInputEl?.inputEl.classList.remove("invalid-repository");
