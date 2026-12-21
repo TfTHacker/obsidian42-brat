@@ -1,5 +1,11 @@
 # Agent Guidelines for BRAT Development
 
+## Writing Style
+
+Apply the `writing-clearly-and-concisely` skill to all human-facing prose you write or edit: documentation, README and guide text, code comments, commit messages, pull request descriptions, error messages, and UI copy. The project follows William Strunk Jr.'s *The Elements of Style*.
+
+If the skill is unavailable, install it locally before writing prose. The authoritative source is https://github.com/obra/elements-of-style; install the `writing-clearly-and-concisely` skill from its `skills/` directory using your harness's project-local skill or plugin mechanism (for Hermes: `hermes plugins install obra/elements-of-style --enable`). Do not work from memory or a paraphrase of the rules. Do not commit a locally installed copy unless the project chooses to vendor it.
+
 ## Development Philosophy
 
 ### Minimal Changes
@@ -332,54 +338,140 @@ if (Platform.isMobile) {
 4. **Update related code** - Keep everything consistent
 5. **Check for side effects** - Consider impact on other features
 
+<!-- odh:begin testing v3 -->
 ## Testing
 
-Two layers. No test framework is installed: unit tests use Node's built-in `node:test` runner plus the existing `esbuild` devDependency; UI tests use the Obsidian CLI.
+Two layers, no test framework. Unit tests run headless in Node; UI and
+app-integration behaviour runs against a live Obsidian through the Obsidian CLI.
+Choose the cheapest layer that observes the behaviour.
 
-### Philosophy
-
-- Test logic in unit tests: pure functions, parsing, sorting, migrations, settings mutation.
-- Use Obsidian CLI e2e only for things that need a real Obsidian: plugin load, command registration, settings/modal DOM, persistence, `window.bratAPI`, dev console.
-- Do not over-mock. If a behaviour cannot be tested without heavy UI stubbing, move it to the e2e layer.
-
-### Unit tests (headless)
+### Run
 
 ```bash
-npm run test:unit   # or: npm test
+npm run test:unit          # headless, CI-safe, seconds
+npm run test:e2e           # live Obsidian, disposable test vault (desktop only)
+npm run harness:audit      # is the harness complete and current?
 ```
 
-- `scripts/run-unit-tests.mjs` bundles `tests/unit/*.test.ts` with esbuild (`platform: node`, `format: esm`) and runs `node --test` on `tests/.unit-build/`.
-- The `obsidian` module specifier is aliased to `tests/mocks/obsidian.ts`; tests import mock helpers (`__registerRequestUrlHandler`, `__makeResponse`, `__resetRequestUrl`) from `"obsidian"`.
-- To add a test: create `tests/unit/<feature>.test.ts`, import the source plus mock helpers, use `test` from `node:test` and `strict as assert` from `node:assert`, reset mock state per test.
+### Layer 1 — unit tests (headless)
 
-### e2e tests (Obsidian CLI)
+- `scripts/run-unit-tests.mjs` bundles `tests/unit/**/*.test.ts` with esbuild and
+  runs them on Node's built-in `node:test`. Nothing else to install.
+- The bare `obsidian` import is aliased to `tests/mocks/obsidian.ts`, so source
+  and tests share one mock instance. `requestUrl`, `Notice`, `normalizePath`,
+  `Platform` and `requireApiVersion` are real; everything else is a bare class.
+- Test logic here: parsing, sorting, filtering, migrations, settings mutation,
+  URL/release selection, error mapping, state transitions. Assert on observable
+  behaviour, never on private helpers or mock internals.
+- Stub the network with `__registerRequestUrlHandler`. An unstubbed request
+  throws on purpose — a test that silently hits the network is a test bug.
+
+### Layer 2 — e2e (Obsidian CLI)
+
+- `tests/e2e/run-obsidian-cli.mjs` builds, installs into the configured sandbox
+  vault, reloads the plugin, and checks what only a real app can answer: plugin
+  load, command registration, settings/modal DOM, persistence across reload.
+- The runner touches only vaults it created: it builds a marked test vault in
+  the harness root (outside the repo, safe to delete), installs this plugin as
+  the only community plugin, and deletes the vault afterwards. It refuses any
+  vault without the `.obsidian/odh-test-vault.json` marker.
+- Add assertions in `tests/e2e/checks/*.mjs` (`export const checks = [{ name,
+  run(ctx) }]`), never by editing the runner: the runner is a managed file.
+- UI checks do not run in CI. Keep them local and deterministic.
+
+### Test-driven development (mandatory)
+
+1. **Write the test first**, at the layer that can observe the behaviour, named
+   after the behaviour ("rejects an empty repository without a network call").
+2. **Run it and watch it fail for the expected reason.** A new test that passes
+   before the code exists proves nothing; fix or delete it. For a bug, the test
+   must reproduce the bug.
+3. **Human review of the failing test is the gate** — against the spec:
+   acceptance criteria, edge cases, error paths, expected behaviour. Reviewing a
+   test is cheaper and sharper than reviewing a diff.
+4. **Implement the minimum** that turns it green, then refactor under a green
+   suite.
+5. **Done means the whole suite is green** (`npm run test:unit`), the build
+   succeeds, and lint adds no new errors — not "my new test passes". Run
+   `npm run test:e2e` when the change touches UI, settings, or load/unload.
+
+Exceptions: pure refactors, docs and config need the existing suite green rather
+than a new test. Prototypes may skip the cycle, but the feature is not done
+without a test.
+
+### Writing (mandatory)
+
+Every sentence a person reads follows the `writing-clearly-and-concisely` skill:
+documentation, README prose, code comments, commit messages, pull requests, error
+strings and UI copy. Code identifiers and quoted program output stay as they are.
+
+The source is `obra/the-elements-of-style`, skill
+`skills/writing-clearly-and-concisely`, built on William Strunk Jr.,
+*The Elements of Style*, 1918 (Project Gutenberg #37134).
+
+**Install it locally when it is missing**, so every agent working in this repo
+finds it without a global setup:
 
 ```bash
-npm run test:e2e               # no network
-npm run test:e2e -- --network  # also exercises a GitHub fetch
+git clone --depth 1 https://github.com/obra/the-elements-of-style /tmp/eos
+mkdir -p .agents/skills/writing-clearly-and-concisely
+cp /tmp/eos/skills/writing-clearly-and-concisely/* .agents/skills/writing-clearly-and-concisely/
 ```
 
-- `tests/e2e/run-obsidian-cli.mjs` drives a running Obsidian via `/usr/local/bin/obsidian`.
-- Prerequisites: Obsidian is open and the CLI is installed.
-- **Hard rule: only touch the "Obsidian Sandbox" vault.** The script aborts if the resolved vault path is not that vault.
-- The script backs up `.obsidian/plugins/obsidian42-brat/` to `tests/e2e/.backup` (resolving the sandbox's symlink to the repo `build/` directory via `realpath`), restores it in a `finally` block, then reloads the plugin.
-- CLI quirks: `vault=` must be the first argument; `eval` prints `=> value`; the CLI exits 0 even on failure, so the script inspects output and treats any `Error:` line as a failure.
-- To add an assertion: use the existing `check(name, fn)` helper with `evalJs(...)` / `vaultCli(...)`; stateful changes are reverted by the restore step.
-- UI/e2e tests run locally only; do not add them to CI (unit tests are headless and CI-safe).
+Commit the copy. Point the agent at `.agents/skills/writing-clearly-and-concisely/SKILL.md`
+when it has no skill loader of its own.
 
-### Test-driven development
+Without network access, apply the rules directly: active voice; positive form;
+definite, concrete language; no needless words; related words together; the
+emphatic word last. One paragraph per topic, topic sentence first.
 
-New features and bug fixes start with a test, not with implementation:
+The test is the reader's time. A comment that restates the code wastes it; a
+commit message that says "fix stuff" wastes it. Say what changed and why. When a
+model wrote the text, read it as prose before committing it — the default is
+fluent, not clear.
 
-1. **Write the test first**, at the right layer: unit tests for logic, e2e checks for UI/DOM/modals/settings. Name it after the observable behaviour and cover the error and edge paths in the spec, not private methods or mock internals.
-2. **Run it and watch it fail for the expected reason** (red). A new test that passes before any code is written proves nothing and must be fixed or rejected. For a bug fix, the test must reproduce the bug.
-3. **The developer (human) reviews the test before implementation** for completeness against the spec: acceptance criteria, edge cases, error paths, and expected behaviour. This is the point to catch missing requirements — review the test, not just the final diff.
-4. **Implement the minimal code until the new test passes** (green), then refactor under a green suite.
-5. **Done means the whole unit suite passes** (`npm run test:unit`), `npm run build` succeeds, and lint does not add errors — not just the one new test. Run `npm run test:e2e` when the change touches UI.
+### Why this is enforced
 
-Exceptions: pure refactors and docs/config changes need the existing suite green, not a new test; prototypes may skip the cycle, but the feature is not done without a test. Unit tests are a release gate: `.github/workflows/semantic-release.yml` runs `npm run test:unit` before building and publishing.
+AI-assisted contributions raise the stakes: generated code looks plausible while
+quietly missing requirements, and reviewers read diffs, not behaviour. So the
+failing test — reviewed by a human before the implementation — is the cheapest
+place to catch a missing requirement, and the harness is the only thing that
+notices a regression later. `.github/workflows/pr-tests.yml` runs the unit suite
+on every pull request and `scripts/check-pr-tests.mjs` fails any PR that changes
+source without touching tests (maintainers can waive with the
+`skip-test-check` label). Do not merge agent-written code without an executable
+test that would fail if the behaviour changed.
 
-AI-assisted contributions raise the stakes on this workflow: generated code can look plausible while hiding missing requirements, so the human review of the failing test and a maintained test harness matter more than ever. Do not accept a feature or bug fix from an agent without an executable test that would fail if the behaviour regressed. `.github/workflows/pr-tests.yml` runs the unit suite on every pull request and runs `scripts/check-pr-tests.mjs`, which fails when `src/` changes without any `tests/` changes (maintainers can waive a pure refactor with the `skip-test-check` label).
+_This section is managed by `obsidian-dev-harness`. Edit freely outside the
+`odh:begin`/`odh:end` markers; run `harness:upgrade` to refresh the managed block._
+<!-- odh:end testing -->
+
+### BRAT specifics
+
+- Unit tests are a release gate: `.github/workflows/semantic-release.yml` runs
+  `npm run test:unit` before building and publishing.
+- e2e against the network: `npm run test:e2e -- --network` exercises a real
+  GitHub fetch; the default run stubs it and needs no network.
+- What the e2e layer answers here: `window.bratAPI`, dev console output, the
+  settings tab and modals, and persistence across a plugin reload.
+- `tests/e2e/run-obsidian-cli.mjs` predates the harness template and carries 18
+  assertions inline through its own `check(name, fn)` helper. The template's
+  `tests/e2e/checks/*.mjs` layout does not apply to this repo yet; port the
+  checks before upgrading that runner.
+- CLI quirks worth remembering: `vault=` must come first, `eval` prints
+  `=> value`, and the CLI exits 0 even when the command failed — the runner
+  treats any `Error:` line in the output as a failure.
+
+## Releases
+
+Choose the semantic-release commit classification deliberately before merging a release PR. `build(deps)` and other maintenance types do not appear in conventional release notes; use `feat`, `fix`, or a `BREAKING CHANGE` footer for user-visible changes.
+
+Before finishing any release, read the published GitHub release notes and correct them when they are empty or incomplete. Follow semantic-release / Conventional Commits style:
+
+- Group user-facing changes under `### Breaking Changes`, `### Features`, `### Bug Fixes`, or `### Performance Improvements`, with a PR or commit link.
+- Omit internal changes that semantic-release hides: `build`, `chore`, `ci`, `docs`, `refactor`, `style`, and `test`, including dependency bumps unless security or compatibility makes them user-relevant.
+- Acknowledge contributors by name for each noted change, for example `Thanks to @TyceHerrman in #210`.
+- Keep the compare link and `**Full Changelog**` line accurate.
 
 ## Additional Resources
 
