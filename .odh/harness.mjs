@@ -31,7 +31,7 @@ import { fileURLToPath } from "node:url";
 
 const SELF = fileURLToPath(import.meta.url);
 
-const HARNESS_VERSION = "1.9.6";
+const HARNESS_VERSION = "1.9.7";
 const SELF_DIR = path.dirname(fileURLToPath(import.meta.url));
 // Resolution order matters: a vendored copy at `<repo>/.odh/harness.mjs` finds
 // its templates at `.odh/templates`; the skill copy finds them one level up.
