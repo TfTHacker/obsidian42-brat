@@ -216,18 +216,32 @@ export class Modal {
 	onClose(): void {}
 }
 
+export interface CapturedButton {
+	text: string;
+	onClick?: (event: Event) => void;
+}
+
+/** Every standalone ButtonComponent created since the last __resetSettingComponents(). */
+export const __buttonComponents: CapturedButton[] = [];
+
 export class ButtonComponent {
-	constructor(_el: unknown) {}
+	private readonly captured: CapturedButton = { text: "" };
+
+	constructor(_el: unknown) {
+		__buttonComponents.push(this.captured);
+	}
 	setClass(): this {
 		return this;
 	}
-	setButtonText(): this {
+	setButtonText(text: string): this {
+		this.captured.text = text;
 		return this;
 	}
 	setCta(): this {
 		return this;
 	}
-	onClick(): this {
+	onClick(handler: (event: Event) => void): this {
+		this.captured.onClick = handler;
 		return this;
 	}
 }
@@ -240,7 +254,7 @@ export interface CapturedToggle {
 export interface CapturedText {
 	value: string;
 	placeholder: string;
-	inputEl: { type: string; min: string; validity: { badInput: boolean } };
+	inputEl: { type: string; min: string; validity: { badInput: boolean }; addEventListener: () => void; addClass: () => void };
 	onChange?: (value: string) => void | Promise<void>;
 }
 
@@ -252,8 +266,13 @@ export interface CapturedSetting {
 
 export const __settingComponents: CapturedSetting[] = [];
 
+/** Headings of every SettingGroup created since the last reset. */
+export const __settingGroupHeadings: string[] = [];
+
 export function __resetSettingComponents(): void {
 	__settingComponents.length = 0;
+	__settingGroupHeadings.length = 0;
+	__buttonComponents.length = 0;
 }
 
 export class ToggleComponent {
@@ -311,7 +330,8 @@ export class Setting {
 export class SecretComponent {}
 export class SettingGroup {
 	constructor(_el: unknown) {}
-	setHeading(): this {
+	setHeading(heading: string): this {
+		__settingGroupHeadings.push(heading);
 		return this;
 	}
 	addSearch(): this {
@@ -322,7 +342,32 @@ export class SettingGroup {
 	}
 }
 export class PluginSettingTab {}
-export class SuggestModal<T> {}
+export class SuggestModal<T> {
+	app: unknown;
+	limit = 100;
+	title = "";
+	placeholder = "";
+	instructions: unknown[] = [];
+
+	constructor(app: unknown) {
+		this.app = app;
+	}
+
+	setTitle(title: string): this {
+		this.title = title;
+		return this;
+	}
+
+	setPlaceholder(placeholder: string): this {
+		this.placeholder = placeholder;
+		return this;
+	}
+
+	setInstructions(instructions: unknown[]): this {
+		this.instructions = instructions;
+		return this;
+	}
+}
 export class FuzzySuggestModal<T> {
 	app: unknown;
 	scope: { register: (..._args: unknown[]) => void };
@@ -336,7 +381,7 @@ function newCapturedText(): CapturedText {
 	return {
 		value: "",
 		placeholder: "",
-		inputEl: { type: "text", min: "", validity: { badInput: false } },
+		inputEl: { type: "text", min: "", validity: { badInput: false }, addEventListener: () => {}, addClass: () => {} },
 	};
 }
 

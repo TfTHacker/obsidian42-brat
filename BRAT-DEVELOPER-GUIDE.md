@@ -132,6 +132,7 @@ Use this list to manage repositories you added through the command **"add a beta
 - To test the next version of a plugin, set its **Release type** to **Betas until the next stable release**. It then gets every beta right away, without the minimum release age. Once a stable release follows a beta, BRAT installs it and switches the plugin to stable releases only.
 - If you switch to stable releases while a newer beta is installed, BRAT keeps the beta until a newer stable release is available.
 - Click the red **X** button next to a plugin to remove it from BRAT tracking.
+- BRAT remembers the plugin id each repository installs. If a later release uses another id, BRAT does not update the plugin and tells you. To install it anyway, use the **edit** button and confirm the new id.
 
 ### Beta theme list
 

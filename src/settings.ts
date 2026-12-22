@@ -31,6 +31,7 @@ export interface PluginVersion {
 	releaseChannel?: ReleaseChannel; // not set: follow the stableReleasesOnly setting
 	receivedBeta?: ReceivedBeta; // for "betaUntilStable": the beta received last. Its stable release ends the period
 	minimumReleaseAgeDays?: number; // not set: follow the minimumReleaseAgeDays setting
+	pluginId?: string; // id in the manifest of the installed plugin, used to notice when a repository changes it
 }
 
 export interface Settings {
@@ -86,6 +87,7 @@ export const DEFAULT_SETTINGS: Settings = {
  * @param  specifyVersion  - if the plugin needs to stay at the frozen version, we need to also record the version
  * @param  isIncompatible - if the plugin is incompatible
  * @param  secretName - optional: name of secret in SecretStorage for this repo
+ * @param  pluginId - optional: id in the manifest of the installed plugin
  */
 export function addBetaPluginToList(
 	plugin: BratPlugin,
@@ -93,15 +95,14 @@ export function addBetaPluginToList(
 	specifyVersion = "latest",
 	isIncompatible = false,
 	secretName = "",
+	pluginId?: string,
 ): void {
 	if (!plugin.settings.pluginList.contains(repositoryPath)) {
 		plugin.settings.pluginList.unshift(repositoryPath);
 	}
 
 	// If it's an existing frozen version plugin, update it instead of checking for duplicates
-	const existingFrozenPlugin = plugin.settings.pluginSubListFrozenVersion.find(
-		(p) => p.repo === repositoryPath,
-	);
+	const existingFrozenPlugin = plugin.settings.pluginSubListFrozenVersion.find((p) => p.repo === repositoryPath);
 	if (existingFrozenPlugin) {
 		Object.assign(existingFrozenPlugin, {
 			repo: repositoryPath,
@@ -114,6 +115,7 @@ export function addBetaPluginToList(
 				!specifyVersion || specifyVersion === "latest"
 					? existingFrozenPlugin.receivedBeta
 					: undefined,
+			pluginId: pluginId ?? existingFrozenPlugin.pluginId,
 		});
 	} else {
 		plugin.settings.pluginSubListFrozenVersion.unshift({
@@ -122,6 +124,7 @@ export function addBetaPluginToList(
 			token: undefined, // Don't store token in settings
 			tokenName: secretName || undefined,
 			isIncompatible: isIncompatible || undefined,
+			pluginId,
 		});
 	}
 	// Every branch above mutates settings, so always persist.
@@ -135,10 +138,7 @@ export function addBetaPluginToList(
  * @param repositoryPath - path to the GitHub repository
  *
  */
-export function existBetaPluginInList(
-	plugin: BratPlugin,
-	repositoryPath: string,
-): boolean {
+export function existBetaPluginInList(plugin: BratPlugin, repositoryPath: string): boolean {
 	return plugin.settings.pluginList.contains(repositoryPath);
 }
 
@@ -150,11 +150,7 @@ export function existBetaPluginInList(
  * @param themeCss - raw text of the theme. It is checksummed and this is used for tracking if changes occurred to the theme
  *
  */
-export function addBetaThemeToList(
-	plugin: BratPlugin,
-	repositoryPath: string,
-	themeCss: string,
-): void {
+export function addBetaThemeToList(plugin: BratPlugin, repositoryPath: string, themeCss: string): void {
 	const newTheme: ThemeInforamtion = {
 		repo: repositoryPath,
 		lastUpdate: checksumForString(themeCss),
@@ -170,13 +166,8 @@ export function addBetaThemeToList(
  * @param repositoryPath - path to the GitHub repository
  *
  */
-export function existBetaThemeinInList(
-	plugin: BratPlugin,
-	repositoryPath: string,
-): boolean {
-	const testIfThemExists = plugin.settings.themesList.find(
-		(t) => t.repo === repositoryPath,
-	);
+export function existBetaThemeinInList(plugin: BratPlugin, repositoryPath: string): boolean {
+	const testIfThemExists = plugin.settings.themesList.find((t) => t.repo === repositoryPath);
 	return !!testIfThemExists;
 }
 
@@ -185,13 +176,8 @@ export function existBetaThemeinInList(
  *
  * @returns the channel, or undefined if the plugin follows the global setting
  */
-export function getPluginReleaseChannel(
-	plugin: BratPlugin,
-	repositoryPath: string,
-): ReleaseChannel | undefined {
-	return plugin.settings.pluginSubListFrozenVersion.find(
-		(p) => p.repo === repositoryPath,
-	)?.releaseChannel;
+export function getPluginReleaseChannel(plugin: BratPlugin, repositoryPath: string): ReleaseChannel | undefined {
+	return plugin.settings.pluginSubListFrozenVersion.find((p) => p.repo === repositoryPath)?.releaseChannel;
 }
 
 /**
@@ -201,14 +187,8 @@ export function getPluginReleaseChannel(
  * @param repositoryPath - path to the GitHub repository
  * @param releaseChannel - the channel, or undefined to follow the global setting
  */
-export function updatePluginReleaseChannel(
-	plugin: BratPlugin,
-	repositoryPath: string,
-	releaseChannel: ReleaseChannel | undefined,
-): void {
-	const trackedPlugin = plugin.settings.pluginSubListFrozenVersion.find(
-		(p) => p.repo === repositoryPath,
-	);
+export function updatePluginReleaseChannel(plugin: BratPlugin, repositoryPath: string, releaseChannel: ReleaseChannel | undefined): void {
+	const trackedPlugin = plugin.settings.pluginSubListFrozenVersion.find((p) => p.repo === repositoryPath);
 	if (trackedPlugin) {
 		if (trackedPlugin.releaseChannel !== releaseChannel) trackedPlugin.receivedBeta = undefined;
 		trackedPlugin.releaseChannel = releaseChannel;
@@ -223,18 +203,29 @@ export function updatePluginReleaseChannel(
  * @param repositoryPath - path to the GitHub repository
  * @param days - the number of days, or undefined to follow the global setting
  */
-export function updatePluginMinimumReleaseAge(
-	plugin: BratPlugin,
-	repositoryPath: string,
-	days: number | undefined,
-): void {
-	const trackedPlugin = plugin.settings.pluginSubListFrozenVersion.find(
-		(p) => p.repo === repositoryPath,
-	);
+export function updatePluginMinimumReleaseAge(plugin: BratPlugin, repositoryPath: string, days: number | undefined): void {
+	const trackedPlugin = plugin.settings.pluginSubListFrozenVersion.find((p) => p.repo === repositoryPath);
 	if (trackedPlugin) {
 		trackedPlugin.minimumReleaseAgeDays = days;
 		void plugin.saveSettings();
 	}
+}
+
+/**
+ * Remembers which plugin id a repository installs
+ *
+ * @param plugin - the plugin object
+ * @param repositoryPath - path to the GitHub repository
+ * @param pluginId - the id in the plugin's manifest
+ */
+export function updatePluginId(plugin: BratPlugin, repositoryPath: string, pluginId: string): void {
+	const versions = plugin.settings.pluginSubListFrozenVersion;
+	const trackedPlugin = versions.find((p) => p.repo === repositoryPath);
+	if (trackedPlugin?.pluginId === pluginId) return;
+	// Plugins added by old BRAT versions can be missing here
+	if (trackedPlugin) trackedPlugin.pluginId = pluginId;
+	else versions.unshift({ repo: repositoryPath, version: "latest", pluginId });
+	void plugin.saveSettings();
 }
 
 /**
@@ -244,14 +235,8 @@ export function updatePluginMinimumReleaseAge(
  * @param repositoryPath - path to the GitHub repository
  * @param tokenName - name of secret in SecretStorage for this repo (empty string to clear)
  */
-export function updatePluginTokenName(
-	plugin: BratPlugin,
-	repositoryPath: string,
-	tokenName: string,
-): void {
-	const existingFrozenPlugin = plugin.settings.pluginSubListFrozenVersion.find(
-		(p) => p.repo === repositoryPath,
-	);
+export function updatePluginTokenName(plugin: BratPlugin, repositoryPath: string, tokenName: string): void {
+	const existingFrozenPlugin = plugin.settings.pluginSubListFrozenVersion.find((p) => p.repo === repositoryPath);
 	if (existingFrozenPlugin) {
 		existingFrozenPlugin.tokenName = tokenName || undefined;
 		void plugin.saveSettings();
@@ -266,12 +251,8 @@ export function updatePluginTokenName(
  * @param checksum - checksum of file. In past we used the date of file update, but this proved to not be consisent with the GitHub cache.
  *
  */
-export function updateBetaThemeLastUpdateChecksum(
-	plugin: BratPlugin,
-	repositoryPath: string,
-	checksum: string,
-): void {
-const themes = plugin.settings.themesList.filter((t) => t.repo === repositoryPath);
+export function updateBetaThemeLastUpdateChecksum(plugin: BratPlugin, repositoryPath: string, checksum: string): void {
+	const themes = plugin.settings.themesList.filter((t) => t.repo === repositoryPath);
 	if (themes.length > 0) {
 		for (const theme of themes) theme.lastUpdate = checksum;
 		void plugin.saveSettings();
