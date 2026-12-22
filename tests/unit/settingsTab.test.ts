@@ -57,18 +57,19 @@ Object.assign(dom.window.HTMLElement.prototype, {
 	},
 });
 
-const PLUGINS_PAGE = "Beta plugin list";
-const THEMES_PAGE = "Beta themes list";
+const PLUGINS_PAGE = "Beta plugins";
+const THEMES_PAGE = "Beta themes";
 const SNIPPETS_PAGE = "CSS snippet list";
-const PAGE_NAMES = [PLUGINS_PAGE, THEMES_PAGE, SNIPPETS_PAGE, "General", "Monitoring", "GitHub Personal Access Token"];
+const PAGE_NAMES = [PLUGINS_PAGE, THEMES_PAGE, SNIPPETS_PAGE, "Monitoring"];
+const LEGACY_GROUP_HEADINGS = ["GitHub Personal Access Token", ...PAGE_NAMES];
 
 const GENERAL_SETTING_KEYS = [
 	"enableAfterInstall",
+	"selectLatestPluginVersionByDefault",
 	"updateAtStartup",
 	"updateThemesAtStartup",
 	"updateSnippetsAtStartup",
 	"preferStableThemeCss",
-	"selectLatestPluginVersionByDefault",
 	"stableReleasesOnly",
 	"allowIncompatiblePlugins",
 ];
@@ -77,6 +78,7 @@ interface Definition {
 	type?: string;
 	name?: string;
 	heading?: string;
+	desc?: string;
 	items?: Definition[];
 	searchable?: boolean;
 	addItem?: unknown;
@@ -158,6 +160,7 @@ function makePlugin(): BratPlugin {
 		app: {
 			secretStorage: { getSecret: () => "" },
 			setting: { close: () => {}, updatePluginSection: () => {} },
+			plugins: { manifests: {} },
 		},
 		betaPlugins: {
 			displayAddNewPluginModal: () => {},
@@ -200,11 +203,23 @@ afterEach(() => {
 	__resetSettingComponents();
 });
 
-test("declarative general settings keep every general toggle including stable-theme preference", () => {
+test("declarative general settings keep every general toggle on the root page", () => {
 	const definitions = definitionsFor(makePlugin());
-	const keys = (pageNamed(definitions, "General").items ?? []).flatMap((item) => item.control?.key ? [item.control.key] : []);
+	const keys = definitions.flatMap((item) => (item.control?.key ? [item.control.key] : []));
 
 	assert.deepEqual(keys, GENERAL_SETTING_KEYS);
+});
+
+test("the GitHub token sits on the root page below the general settings", () => {
+	const definitions = definitionsFor(makePlugin());
+	assert.equal(
+		definitions.some((definition) => definition.type === "page" && definition.name === "GitHub Personal Access Token"),
+		false,
+		"the token must not be a page of its own",
+	);
+	const group = definitions.find((definition) => definition.type === "group");
+	assert.equal(group?.heading, "GitHub Personal Access Token");
+	assert.equal(group?.items?.[0].name, "Personal access token");
 });
 
 test("plugin, theme and snippet list searches remain available below the former API gate", () => {
@@ -232,7 +247,10 @@ test("missing-secret and removal plugin buttons use destructive styling", () => 
 
 	const setting = new FakeSetting();
 	repositoryItem.render(setting as unknown as Setting, {} as SettingGroup);
-	assert.deepEqual(setting.buttons.map((button) => button.icon), ["sync", "pause", "edit", "cross"]);
+	assert.deepEqual(
+		setting.buttons.map((button) => button.icon),
+		["sync", "pause", "edit", "cross"],
+	);
 	const pauseButton = setting.buttons.find((button) => button.icon === "pause");
 	assert.equal(pauseButton?.destructiveCalls, 0, "pause must not use destructive styling");
 	for (const button of setting.buttons.filter((candidate) => candidate !== pauseButton)) {
@@ -263,7 +281,10 @@ test("snippet list shows each tracked snippet with a removal button", () => {
 
 	const setting = new FakeSetting();
 	snippetItem.render(setting as unknown as Setting, {} as SettingGroup);
-	assert.deepEqual(setting.buttons.map((button) => button.icon), ["cross"]);
+	assert.deepEqual(
+		setting.buttons.map((button) => button.icon),
+		["cross"],
+	);
 });
 
 test("legacy display exposes the same general toggles as declarative settings", async () => {
@@ -286,13 +307,26 @@ test("legacy display exposes the same general toggles as declarative settings", 
 	assert.deepEqual(changedKeys, GENERAL_SETTING_KEYS);
 });
 
-test("settings open on a short list of pages, with the plugin and theme lists first", () => {
+test("settings open on the general toggles, followed by a short list of pages", () => {
 	const plugin = makePlugin();
 	plugin.settings.pluginList = Array.from({ length: 30 }, (_, index) => `owner/plugin-${index}`);
 	const definitions = definitionsFor(plugin);
 
-	assert.deepEqual(definitions.map((definition) => definition.type), PAGE_NAMES.map(() => "page"));
-	assert.deepEqual(definitions.map((definition) => definition.name), PAGE_NAMES);
+	const pageTypes = definitions.slice(0, GENERAL_SETTING_KEYS.length).map((definition) => definition.control?.type);
+	assert.deepEqual(
+		pageTypes,
+		GENERAL_SETTING_KEYS.map(() => "toggle"),
+		"general toggles must be the first rows",
+	);
+	assert.deepEqual(
+		definitions.filter((definition) => definition.type === "page").map((definition) => definition.name),
+		PAGE_NAMES,
+	);
+	assert.equal(
+		definitions.some((definition) => definition.type === "page" && definition.name === "General"),
+		false,
+		"General is the root content, not a page",
+	);
 });
 
 test("every setting is a searchable item on exactly one page", () => {
@@ -303,10 +337,19 @@ test("every setting is a searchable item on exactly one page", () => {
 	const searchableNames = (items: Definition[] = []): string[] =>
 		items.flatMap((item) => (item.items ? searchableNames(item.items) : item.searchable === false ? [] : [item.name ?? ""]));
 
+	const rootNames = searchableNames(definitions.filter((definition) => definition.type !== "page"));
+	assert.equal(
+		rootNames.length,
+		GENERAL_SETTING_KEYS.length + 2,
+		"root carries the general settings, the release age field and the token row",
+	);
 	const countPerPage = PAGE_NAMES.map((name) => searchableNames(pageNamed(definitions, name).items).length);
-	assert.deepEqual(countPerPage, [1, 1, 0, GENERAL_SETTING_KEYS.length + 1, 6, 1]);
+	assert.deepEqual(countPerPage, [1, 1, 0, 6]);
 	const names = searchableNames(definitions);
-	assert.ok(names.every((name) => name !== ""), "an unnamed item cannot be found by search");
+	assert.ok(
+		names.every((name) => name !== ""),
+		"an unnamed item cannot be found by search",
+	);
 	assert.equal(new Set(names).size, names.length);
 });
 
@@ -353,12 +396,19 @@ test("each list starts with a labelled add button instead of the list's plus ico
 	AddNewSnippet.prototype.open = () => void opened.push("snippet");
 	try {
 		const definitions = definitionsFor(plugin);
-		for (const [pageName, label] of [[PLUGINS_PAGE, "Add beta plugin"], [THEMES_PAGE, "Add beta theme"], [SNIPPETS_PAGE, "Add CSS snippet"]]) {
+		for (const [pageName, label] of [
+			[PLUGINS_PAGE, "Add beta plugin"],
+			[THEMES_PAGE, "Add beta theme"],
+			[SNIPPETS_PAGE, "Add CSS snippet"],
+		]) {
 			const list = listOn(definitions, pageName);
 			assert.equal(list.addItem, undefined, "the add action must not be offered twice");
 			assert.equal(list.items?.[0].searchable, false, "filtering must not hide the add button");
 			const row = renderAddRow(list);
-			assert.deepEqual(row.buttons.map((button) => button.text), [label]);
+			assert.deepEqual(
+				row.buttons.map((button) => button.text),
+				[label],
+			);
 			row.buttons[0].click();
 		}
 	} finally {
@@ -431,7 +481,7 @@ test("legacy display still shows every section on one page", () => {
 
 	tab.display();
 	// The general toggles have no heading here; their own test above covers them.
-	assert.deepEqual(__settingGroupHeadings, PAGE_NAMES.filter((name) => name !== "General"));
+	assert.deepEqual(__settingGroupHeadings, LEGACY_GROUP_HEADINGS);
 });
 
 test("adding or editing from a list page updates that list", () => {
@@ -461,7 +511,6 @@ test("adding or editing from a list page updates that list", () => {
 	for (const onSubmitted of submit) onSubmitted?.();
 	assert.equal(updates, 3);
 });
-
 
 test("legacy display saves valid minimum release ages and ignores invalid input", async () => {
 	const plugin = makePlugin();
@@ -493,7 +542,7 @@ test("legacy display saves valid minimum release ages and ignores invalid input"
 test("declarative general settings render the minimum release age field", async () => {
 	const plugin = makePlugin();
 	plugin.settings.minimumReleaseAgeDays = 3;
-	const renderers = (pageNamed(definitionsFor(plugin), "General").items ?? []).flatMap((item) => (item.render ? [item.render] : []));
+	const renderers = definitionsFor(plugin).flatMap((item) => (!item.type && item.render ? [item.render] : []));
 	assert.equal(renderers.length, 1);
 
 	renderers[0](new ObsidianSetting(null) as unknown as Setting, {} as SettingGroup);
@@ -501,4 +550,50 @@ test("declarative general settings render the minimum release age field", async 
 	assert.equal(field?.value, "3");
 	await field?.onChange?.("10");
 	assert.equal(plugin.settings.minimumReleaseAgeDays, 10);
+});
+
+function withInstalled(plugin: BratPlugin, manifests: Record<string, unknown>): void {
+	(plugin.app as unknown as { plugins: { manifests: Record<string, unknown> } }).plugins = { manifests };
+}
+
+function renderPluginRow(plugin: BratPlugin, repository: string): FakeSetting {
+	const list = listOn(definitionsFor(plugin), PLUGINS_PAGE);
+	const item = list.items?.find((entry) => entry.name === repository);
+	assert.ok(item?.render, "tracked repository must have a declarative renderer");
+	const setting = new FakeSetting();
+	item.render(setting as unknown as Setting, {} as SettingGroup);
+	return setting;
+}
+
+test("tracked plugin rows show the installed version in the list description", () => {
+	const plugin = makePlugin();
+	plugin.settings.pluginList = ["owner/example"];
+	plugin.settings.pluginSubListFrozenVersion = [{ repo: "owner/example", version: "latest", pluginId: "example-plugin" }];
+	withInstalled(plugin, {
+		"example-plugin": { id: "example-plugin", name: "Example", version: "1.2.3", minAppVersion: "1.0.0" },
+	});
+
+	const item = listOn(definitionsFor(plugin), PLUGINS_PAGE).items?.find((entry) => entry.name === "owner/example");
+	assert.ok(item?.desc?.includes("Installed: 1.2.3"), "search text must include the installed version");
+});
+
+test("rendered plugin rows carry the installed version and warn on a frozen mismatch", () => {
+	const plugin = makePlugin();
+	plugin.settings.pluginList = ["owner/example"];
+	plugin.settings.pluginSubListFrozenVersion = [{ repo: "owner/example", version: "1.2.0", pluginId: "example-plugin" }];
+	withInstalled(plugin, {
+		"example-plugin": { id: "example-plugin", name: "Example", version: "1.3.0", minAppVersion: "1.0.0" },
+	});
+
+	const row = renderPluginRow(plugin, "owner/example");
+	assert.ok(row.desc.includes("Tracked version: 1.2.0 (frozen) · Installed: 1.3.0"));
+});
+
+test("a tracked plugin without a stored id renders the unknown state without throwing", () => {
+	const plugin = makePlugin();
+	plugin.settings.pluginList = ["owner/legacy"];
+	withInstalled(plugin, { "example-plugin": { id: "example-plugin", name: "Example", version: "1.2.3", minAppVersion: "1.0.0" } });
+
+	const item = listOn(definitionsFor(plugin), PLUGINS_PAGE).items?.find((entry) => entry.name === "owner/legacy");
+	assert.ok(item?.desc?.includes("Installed: unknown"));
 });

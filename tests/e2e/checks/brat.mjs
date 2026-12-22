@@ -14,9 +14,7 @@ async function activateSettings(ctx) {
 	for (let i = 0; i < 12; i++) {
 		ctx.evalJs(`app.setting.open(); app.setting.openTabById('${ctx.pluginId}'); 'ok'`);
 		await ctx.sleep(300);
-		const active = ctx.evalJs(
-			`(function(){ var t = app.setting.activeTab; return (t && t.id === '${ctx.pluginId}') ? 'yes' : 'no'; })()`,
-		);
+		const active = ctx.evalJs(`(function(){ var t = app.setting.activeTab; return (t && t.id === '${ctx.pluginId}') ? 'yes' : 'no'; })()`);
 		if (active === "yes") {
 			ctx.evalJs(`app.setting.activeTab.display(); 'displayed'`);
 			return;
@@ -53,9 +51,7 @@ async function reload(ctx) {
 	const result = ctx.vaultCli("plugin:reload", `id=${ctx.pluginId}`);
 	if (/Error:/.test(result.stdout)) ctx.fail(`plugin reload failed: ${result.stdout.split("\n")[0]}`);
 	for (let i = 0; i < 40; i++) {
-		const state = ctx.evalJs(
-			`(function(){ var p = app.plugins.getPlugin('${ctx.pluginId}'); return p ? 'loaded' : 'null'; })()`,
-		);
+		const state = ctx.evalJs(`(function(){ var p = app.plugins.getPlugin('${ctx.pluginId}'); return p ? 'loaded' : 'null'; })()`);
 		if (state === "loaded") return;
 		await ctx.sleep(250);
 	}
@@ -83,7 +79,10 @@ export const checks = [
 		name: "expected obsidian42-brat:* commands exist",
 		async run(ctx) {
 			const { stdout } = ctx.vaultCli("commands", `filter=${ctx.pluginId}`);
-			const names = stdout.split("\n").map((line) => line.trim()).filter(Boolean);
+			const names = stdout
+				.split("\n")
+				.map((line) => line.trim())
+				.filter(Boolean);
 			const expected = [
 				`${ctx.pluginId}:AddBetaPlugin`,
 				`${ctx.pluginId}:checkForUpdatesAndUpdate`,
@@ -112,12 +111,53 @@ export const checks = [
 		async run(ctx) {
 			await activateSettings(ctx);
 			const info = ctx.evalJson(
-				`(function(){ var t = app.setting.activeTab; var c = t.containerEl; var pl = ${settingsOf(ctx)}.pluginList; return JSON.stringify({id: t.id, hasBratClass: c.classList.contains('brat-settings'), hasHeading: (c.innerText||'').indexOf('Beta plugin list') >= 0, itemCount: c.querySelectorAll('.brat-plugin-item').length, pluginListLen: pl.length}); })()`,
+				`(function(){ var t = app.setting.activeTab; var c = t.containerEl; var pl = ${settingsOf(ctx)}.pluginList; return JSON.stringify({id: t.id, hasBratClass: c.classList.contains('brat-settings'), hasHeading: (c.innerText||'').indexOf('Beta plugins') >= 0, itemCount: c.querySelectorAll('.brat-plugin-item').length, pluginListLen: pl.length}); })()`,
 			);
 			ctx.assertEqual(info.id, ctx.pluginId, "active settings tab id");
 			if (!info.hasBratClass) ctx.fail("settings container missing .brat-settings");
-			if (!info.hasHeading) ctx.fail("settings heading 'Beta plugin list' not found");
+			if (!info.hasHeading) ctx.fail("settings heading 'Beta plugins' not found");
 			ctx.assertEqual(info.itemCount, info.pluginListLen, ".brat-plugin-item count");
+			closePanels(ctx);
+			await ctx.sleep(250);
+		},
+	},
+	{
+		name: "declarative settings root shows the general toggles, the token group and the three pages",
+		async run(ctx) {
+			closePanels(ctx);
+			await ctx.sleep(250);
+			let info = null;
+			for (let i = 0; i < 12; i++) {
+				ctx.evalJs(`app.setting.open(); app.setting.openTabById('${ctx.pluginId}'); 'ok'`);
+				await ctx.sleep(300);
+				const active = ctx.evalJs(
+					`(function(){ var t = app.setting.activeTab; return (t && t.id === '${ctx.pluginId}') ? 'yes' : 'no'; })()`,
+				);
+				if (active !== "yes") continue;
+				ctx.evalJs(`(function(){ var t = app.setting.activeTab; if (typeof t.update === 'function') t.update(); return 'ok'; })()`);
+				await ctx.sleep(250);
+				info = ctx.evalJson(
+					`(function(){
+						var c = app.setting.activeTab.containerEl;
+						return JSON.stringify({
+							toggles: c.querySelectorAll('.setting-item.mod-toggle').length,
+							headings: Array.from(c.querySelectorAll('.setting-item-heading')).map(function(el){ return (el.innerText || '').trim(); }),
+							navigable: Array.from(c.querySelectorAll('.mod-navigable')).map(function(el){ var n = el.querySelector('.setting-item-name'); return ((n || el).innerText || '').trim(); }),
+							values: Array.from(c.querySelectorAll('.mod-navigable .setting-item-value')).map(function(el){ return (el.innerText || '').trim(); }),
+							pluginRows: c.querySelectorAll('.brat-plugin-item').length
+						});
+					})()`,
+				);
+				if (info && info.navigable.length === 3) break;
+			}
+			if (!info || info.navigable.length !== 3) ctx.fail(`declarative root did not render its pages: ${JSON.stringify(info)}`);
+			ctx.assertEqual(info.toggles, 6, "general toggles on the root page");
+			if (info.headings.indexOf("GitHub Personal Access Token") < 0)
+				ctx.fail(`token group heading missing: ${JSON.stringify(info.headings)}`);
+			ctx.assertEqual(info.navigable.join("|"), "Beta plugins|Beta themes|Monitoring", "page entries on the root");
+			if (!info.values.slice(0, 2).every((value) => /^\d+$/.test(value)))
+				ctx.fail(`page entries must show their count: ${JSON.stringify(info.values)}`);
+			ctx.assertEqual(info.pluginRows, 0, "the plugin list must not be on the root page");
 			closePanels(ctx);
 			await ctx.sleep(250);
 		},
@@ -347,7 +387,10 @@ export const checks = [
 			if (warnings.length > 0) {
 				ctx.fail(
 					`BRAT console warnings:\n  ` +
-						warnings.slice(0, 10).map((entry) => `[${entry.level}] ${entry.message}`).join("\n  "),
+						warnings
+							.slice(0, 10)
+							.map((entry) => `[${entry.level}] ${entry.message}`)
+							.join("\n  "),
 				);
 			}
 		},

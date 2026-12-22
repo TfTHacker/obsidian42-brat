@@ -31,9 +31,7 @@ export interface RequestUrlResponse {
 	arrayBuffer?: ArrayBuffer;
 }
 
-export type RequestUrlHandler = (
-	options: RequestUrlParam,
-) => RequestUrlResponse | Promise<RequestUrlResponse>;
+export type RequestUrlHandler = (options: RequestUrlParam) => RequestUrlResponse | Promise<RequestUrlResponse>;
 
 interface RegisteredHandler {
 	predicate: (url: string) => boolean;
@@ -44,10 +42,7 @@ const handlers: RegisteredHandler[] = [];
 const fallbackHandlers: RegisteredHandler[] = [];
 
 /** Register a requestUrl handler whose predicate matches the request URL. */
-export function __registerRequestUrlHandler(
-	predicate: (url: string) => boolean,
-	handler: RequestUrlHandler,
-): void {
+export function __registerRequestUrlHandler(predicate: (url: string) => boolean, handler: RequestUrlHandler): void {
 	handlers.unshift({ predicate, handler });
 }
 
@@ -63,11 +58,7 @@ export function __resetRequestUrl(): void {
 }
 
 /** Build a synthetic RequestUrlResponse (string body is kept verbatim + JSON-parsed). */
-export function __makeResponse(
-	status: number,
-	body: string | object,
-	headers: Record<string, string> = {},
-): RequestUrlResponse {
+export function __makeResponse(status: number, body: string | object, headers: Record<string, string> = {}): RequestUrlResponse {
 	const text = typeof body === "string" ? body : JSON.stringify(body);
 	let json: unknown;
 	try {
@@ -78,11 +69,8 @@ export function __makeResponse(
 	return { status, headers, text, json };
 }
 
-export async function requestUrl(
-	urlOrOptions: string | RequestUrlParam,
-): Promise<RequestUrlResponse> {
-	const options: RequestUrlParam =
-		typeof urlOrOptions === "string" ? { url: urlOrOptions } : urlOrOptions;
+export async function requestUrl(urlOrOptions: string | RequestUrlParam): Promise<RequestUrlResponse> {
+	const options: RequestUrlParam = typeof urlOrOptions === "string" ? { url: urlOrOptions } : urlOrOptions;
 	for (const { predicate, handler } of handlers) {
 		if (predicate(options.url)) {
 			return await handler(options);
@@ -439,16 +427,14 @@ interface ContainsPolyfill {
 
 const arrayProto = Array.prototype as unknown as ContainsPolyfill;
 if (typeof arrayProto.contains !== "function") {
-	(arrayProto as unknown as { contains(item: unknown): boolean }).contains =
-		function (this: unknown[], item: unknown): boolean {
-			return this.includes(item);
-		};
+	(arrayProto as unknown as { contains(item: unknown): boolean }).contains = function (this: unknown[], item: unknown): boolean {
+		return this.includes(item);
+	};
 }
 
 const stringProto = String.prototype as unknown as ContainsPolyfill;
 if (typeof stringProto.contains !== "function") {
-	(stringProto as unknown as { contains(search: unknown): boolean }).contains =
-		function (this: string, search: string): boolean {
-			return this.includes(search);
-		};
+	(stringProto as unknown as { contains(search: unknown): boolean }).contains = function (this: string, search: string): boolean {
+		return this.includes(search);
+	};
 }

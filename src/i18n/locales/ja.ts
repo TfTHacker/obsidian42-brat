@@ -9,7 +9,6 @@ export const ja = {
 	},
 	settings: {
 		general: {
-			heading: "一般",
 			autoEnablePluginsAfterInstallation: {
 				name: "インストール後に Beta プラグインを自動で有効化",
 				desc: "有効にすると、新しくインストールした Beta プラグインは既定で自動的に有効になります。個別のプラグインについては「プラグインを追加」フォームで切り替えられます。",
@@ -85,7 +84,7 @@ export const ja = {
 			validate: "検証",
 		},
 		betaPluginList: {
-			heading: "Beta プラグイン一覧",
+			heading: "Beta プラグイン",
 			filterPlaceholder: "プラグインを絞り込み",
 			emptyState: "ベータプラグインはまだ追加されていません。",
 			description: {
@@ -102,6 +101,9 @@ export const ja = {
 			stableOnly: "（安定版のみ）",
 			includesBeta: "（ベータ版を含む）",
 			betaUntilStable: "（次の安定版までベータ版）",
+			installedVersion: (version: string): string => `インストール済み：${version}`,
+			installedMissing: "インストール済み：見つかりません",
+			installedUnknown: "インストール済み：不明",
 			incompatible: "（互換性なし）",
 			secretMissing: (secretName: string): string => ` シークレットが未定義または空です：${secretName}`,
 			secretMissingTitle:
@@ -115,7 +117,7 @@ export const ja = {
 			copyPluginIdentifier: "プラグイン識別子をコピー",
 		},
 		betaThemeList: {
-			heading: "Beta テーマ一覧",
+			heading: "Beta テーマ",
 			addBetaTheme: "Beta テーマを追加",
 			filterPlaceholder: "テーマを絞り込み",
 			emptyState: "ベータテーマはまだ追加されていません。",
