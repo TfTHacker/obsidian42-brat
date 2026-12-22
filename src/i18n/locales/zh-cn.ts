@@ -9,7 +9,6 @@ export const zhCn = {
 	},
 	settings: {
 		general: {
-			heading: "常规",
 			autoEnablePluginsAfterInstallation: {
 				name: "安装后自动启用 Beta 插件",
 				desc: "开启后，新安装的 Beta 插件会默认自动启用。你仍然可以在“添加插件”表单中为单个插件单独调整。",
@@ -77,7 +76,7 @@ export const zhCn = {
 			validate: "验证",
 		},
 		betaPluginList: {
-			heading: "Beta 插件列表",
+			heading: "Beta 插件",
 			filterPlaceholder: "筛选插件",
 			emptyState: "尚未添加测试插件。",
 			description: {
@@ -90,6 +89,9 @@ export const zhCn = {
 			addBetaPlugin: "添加 Beta 插件",
 			trackedVersion: (version: string, frozen: boolean): string =>
 				`跟踪版本：${version === "latest" ? "最新版本" : version}${frozen ? "（固定）" : ""}`,
+			installedVersion: (version: string): string => `已安装：${version}`,
+			installedMissing: "已安装：未找到",
+			installedUnknown: "已安装：未知",
 			incompatible: "（不兼容）",
 			secretMissing: (secretName: string): string => `密钥未定义或为空：${secretName}`,
 			secretMissingTitle: "已配置密钥名称，但密钥不存在或为空。请添加密钥，或更新该插件配置。",
@@ -101,7 +103,7 @@ export const zhCn = {
 			copyPluginIdentifier: "复制插件标识符",
 		},
 		betaThemeList: {
-			heading: "Beta 主题列表",
+			heading: "Beta 主题",
 			addBetaTheme: "添加 Beta 主题",
 			filterPlaceholder: "筛选主题",
 			emptyState: "尚未添加测试主题。",

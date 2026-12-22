@@ -9,7 +9,6 @@ export const de = {
 	},
 	settings: {
 		general: {
-			heading: "Allgemein",
 			autoEnablePluginsAfterInstallation: {
 				name: "Beta-Plugins nach der Installation automatisch aktivieren",
 				desc: "Wenn aktiviert, werden neu installierte Beta-Plugins standardmäßig automatisch aktiviert. Diese Option kann im Formular zum Hinzufügen eines Plugins pro Plugin angepasst werden.",
@@ -78,7 +77,7 @@ export const de = {
 			validate: "Validieren",
 		},
 		betaPluginList: {
-			heading: "Beta-Plugin-Liste",
+			heading: "Beta-Plugins",
 			filterPlaceholder: "Plugins filtern",
 			emptyState: "Noch keine Beta-Plugins hinzugefügt.",
 			description: {
@@ -93,6 +92,9 @@ export const de = {
 			addBetaPlugin: "Beta-Plugin hinzufügen",
 			trackedVersion: (version: string, frozen: boolean): string =>
 				` Verfolgte Version: ${version === "latest" ? "neueste Version" : version} ${frozen ? "(fixiert)" : ""}`,
+			installedVersion: (version: string): string => `Installiert: ${version}`,
+			installedMissing: "Installiert: nicht gefunden",
+			installedUnknown: "Installiert: unbekannt",
 			incompatible: " (inkompatibel)",
 			secretMissing: (secretName: string): string => ` Secret nicht definiert oder leer: ${secretName}`,
 			secretMissingTitle:
@@ -106,7 +108,7 @@ export const de = {
 			copyPluginIdentifier: "Plugin-Kennung kopieren",
 		},
 		betaThemeList: {
-			heading: "Beta-Theme-Liste",
+			heading: "Beta-Themes",
 			addBetaTheme: "Beta-Theme hinzufügen",
 			filterPlaceholder: "Themes filtern",
 			emptyState: "Noch keine Beta-Themes hinzugefügt.",
