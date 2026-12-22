@@ -410,7 +410,7 @@ result traces to a requirement. Give deferred scope its own linked note or
 follow-up issue with a backlink. Keep the spec stable and small; put execution
 detail and evidence in the plan and verification record.
 
-<!-- odh:begin testing v7 -->
+<!-- odh:begin testing v8 -->
 ## Testing
 
 Two layers, no test framework. Unit tests run headless in Node; UI and
@@ -473,23 +473,40 @@ For a non-trivial feature, behaviour change, or bug fix, get human approval for
 both gates before writing production code or the first failing test. Load the
 `spec-driven-development` skill when available.
 
-1. **Gate 1 — specification.** Write a versioned spec with numbered success
-   criteria (SC1, SC2, ...), assumptions, boundaries, and an out-of-scope list.
-   Save it in the durable work record (`docs/specs/YYYY-MM-DD-<slug>.md` when the
-   repository uses files, or the parent issue when it uses a tracker) and record
-   the proposal and verdict there. Stop and ask: “Approve this spec, or what
-   should change?” Do not plan, write tests, or implement before approval.
-2. **Gate 2 — key-test mapping.** Derive a key test (KT) for every success
-   criterion. Present the mapping line by line: SC → KT, observable behaviour,
-   test level, expected file and command, expected RED result. Save it in the
-   plan (`docs/plans/YYYY-MM-DD-<slug>.md` or the child task). Stop and ask:
-   “Do these key tests faithfully cover SC1…SCn? Approve or request changes.”
-   No production code starts before approval.
+Records belong with the change, not in the working tree. Publish each one as a
+document on the issue or pull request - on GitHub that is an artifact, which
+updates in place when republished under the same name:
 
-After both approvals, use the test-driven cycle below and record verification
-in `docs/verification/YYYY-MM-DD-<slug>.md` (or on the child task): commands,
+```bash
+npm run harness:record -- spec --issue 42 --body-file spec.md
+npm run harness:record -- key-tests --issue 42 --body-file key-tests.md
+npm run harness:record -- verification --pr 77 --body-file verification.md --commit <sha>
+```
+
+`harness record` uses `gh pr-artifact` where it is installed and posts a comment
+where it is not, and says which it did. A Markdown file in `docs/` is the record
+only for a repository with no tracker (`records: files` in
+`.obsidian-dev-harness.json`).
+
+1. **Gate 1 - specification.** Write a versioned spec with numbered success
+   criteria (SC1, SC2, ...), assumptions, boundaries, and an out-of-scope list.
+   Publish it as the `spec` record on the issue, before any pull request. Stop
+   and ask: "Approve this spec, or what should change?" Do not plan, write
+   tests, or implement before approval.
+2. **Gate 2 - key-test mapping.** Derive a key test (KT) for every success
+   criterion. Present the mapping line by line: SC to KT, observable behaviour,
+   test level, expected file and command, expected RED result. Publish it as
+   `key-tests`. Stop and ask: "Do these key tests faithfully cover SC1 to SCn?
+   Approve or request changes." No production code starts before approval.
+
+An artifact or a comment is a record, not a permission. The approval itself is
+a human comment on the issue or pull request; name the approver, the date and
+the comment link inside the record you publish next.
+
+After both approvals, use the test-driven cycle below and publish
+`verification` against the pull request, pinned to the tested commit: commands,
 actual output, criterion-by-criterion results, changed files, and limitations.
-Preserve SC and KT identifiers across the record.
+Preserve SC and KT identifiers across every record.
 
 ### Test-driven development (mandatory)
 

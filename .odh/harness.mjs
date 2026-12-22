@@ -10,6 +10,7 @@
  *   upgrade [--apply]      bring managed files up to the shipped template version
  *   verify  [--e2e]        run the project's own harness
  *   review  [--lint]       what the community directory's scanner would object to
+ *   record  <kind>         publish a spec, key-test mapping or verification record
  *   deploy  [--restore]    build + install into the sandbox vault + reload
  *
  * Flags: --root <dir>  --json  --with-ci  --force  --vault <name>
@@ -30,7 +31,7 @@ import { fileURLToPath } from "node:url";
 
 const SELF = fileURLToPath(import.meta.url);
 
-const HARNESS_VERSION = "1.8.0";
+const HARNESS_VERSION = "1.9.1";
 const SELF_DIR = path.dirname(fileURLToPath(import.meta.url));
 // Resolution order matters: a vendored copy at `<repo>/.odh/harness.mjs` finds
 // its templates at `.odh/templates`; the skill copy finds them one level up.
@@ -56,7 +57,10 @@ const WORKSPACES = path.resolve(process.env.ODH_WORKSPACE_ROOT || path.join(LOCA
 
 const argv = process.argv.slice(2);
 // Options that take a value; anything else starting with -- is a boolean flag.
-const VALUE_OPTIONS = new Set(["--root", "--seed", "--reset", "--vault-root"]);
+const VALUE_OPTIONS = new Set([
+	"--root", "--seed", "--reset", "--vault-root",
+	"--records", "--pr", "--issue", "--body-file", "--name", "--commit", "--attach",
+]);
 function parseArgs(args) {
 	const positionals = [];
 	const flags = [];
@@ -158,6 +162,44 @@ async function installedVersion(entry) {
 	return { present: true, version: match ? Number(match[1]) : null, text };
 }
 
+// --- records ---------------------------------------------------------------
+// A change's durable record belongs where the change is discussed, not in the
+// working tree: an issue and a pull request already have a home for it, and a
+// dated file per spec accumulates in the diff instead. GitHub's artifact
+// preview makes that concrete - a Markdown document on the issue or pull
+// request, updating in place under the same name. Files are the fallback for a
+// repository with no tracker.
+
+const RECORD_KINDS = ["spec", "key-tests", "verification"];
+
+/** owner/repo and host from the origin remote, or null outside a repository. */
+async function originRemote() {
+	const out = spawnSync("git", ["remote", "get-url", "origin"], { cwd: ROOT, encoding: "utf8" });
+	if (out.status !== 0) return null;
+	const url = (out.stdout ?? "").trim();
+	const match = url.match(/^(?:git@|ssh:\/\/git@|https?:\/\/)([^/:]+)[/:]([^/]+)\/(.+)$/);
+	if (!match) return null;
+	return { host: match[1].toLowerCase(), owner: match[2], repo: match[3].replace(/\.git$/, "") };
+}
+
+/**
+ * artifacts = the host publishes Markdown documents on issues and pull requests
+ * tracker   = the record is an issue body or comment
+ * files     = no tracker, so `docs/` holds it
+ *
+ * Detection, not a question: `--records` overrides it for a repository whose
+ * tracker is switched off or whose records must survive the tracker.
+ */
+function recordsMode(remote) {
+	const forced = option("records");
+	if (forced !== null) {
+		if (!["artifacts", "tracker", "files"].includes(forced)) die(`--records takes artifacts, tracker or files (got "${forced}")`);
+		return forced;
+	}
+	if (!remote) return "files";
+	return remote.host === "github.com" ? "artifacts" : "tracker";
+}
+
 // --- repo detection -------------------------------------------------------
 
 async function readJson(file) {
@@ -230,6 +272,8 @@ async function detect() {
 
 	const harnessPresent = pieces.some((piece) => piece.present);
 	const outdated = pieces.filter((piece) => piece.outdated);
+	const remote = await originRemote();
+	const records = recordsMode(remote);
 
 	return {
 		root: ROOT,
@@ -261,6 +305,8 @@ async function detect() {
 			e2eChecks: e2eChecks.filter((file) => file.endsWith(".mjs")).length,
 			hasExampleHarnessTest: unitTestFiles.includes("harness.test.ts"),
 		},
+		remote,
+		records,
 		config: state,
 		pieces,
 	};
@@ -325,6 +371,7 @@ async function audit(detected) {
 function buildConfig(detected, overrides = {}) {
 	return {
 		harnessVersion: HARNESS_VERSION,
+		records: detected.records,
 		plugin: {
 			id: detected.plugin?.id ?? null,
 			name: detected.plugin?.name ?? null,
@@ -380,6 +427,13 @@ async function plan(detected, { examples = false } = {}) {
 		if (entry.examplesOnly && !examples) continue;
 		const meta = detected.pieces.find((piece) => piece.id === entry.id);
 		const tpl = await templateInfo(entry);
+
+		// The docs/ layout is for a repository with no tracker. Do not install
+		// it beside an issue tracker: the record belongs with the discussion.
+		if (entry.id === "work-records" && detected.records !== "files") {
+			if (!meta.present) notes.push(`${entry.dest}: not installed (records live on the tracker: ${detected.records})`);
+			continue;
+		}
 
 		if (entry.mode === "ci" && !hasCiDir && !WITH_CI) {
 			notes.push(`${entry.dest}: skipped (no .github/workflows; pass --with-ci to create it)`);
@@ -440,6 +494,7 @@ async function plan(detected, { examples = false } = {}) {
 	if (hasE2eRunner && !scripts["test:e2e"]) wanted["test:e2e"] = "node tests/e2e/run-obsidian-cli.mjs";
 	wanted["harness:audit"] = "node scripts/odh.mjs audit";
 	wanted["harness:review"] = "node scripts/odh.mjs review";
+	wanted["harness:record"] = "node scripts/odh.mjs record";
 	wanted["harness:upgrade"] = "node scripts/odh.mjs upgrade --apply";
 	for (const [key, value] of Object.entries(wanted)) {
 		if (scripts[key] === value) continue;
@@ -498,6 +553,67 @@ async function writeWithBackup(dest, content) {
 	return true;
 }
 
+/**
+ * Add one entry to the "scripts" object, keeping the file byte-identical
+ * elsewhere. Returns null when the object cannot be located unambiguously - a
+ * regex over a single-line object happily swallows its closing brace, which is
+ * how adding a script once deleted the one before it.
+ */
+function insertScriptLine(raw, key, value) {
+	const keyAt = raw.search(/"scripts"\s*:/);
+	if (keyAt < 0) return null;
+	const open = raw.indexOf("{", raw.indexOf(":", keyAt));
+	if (open < 0) return null;
+	let depth = 0;
+	let inString = false;
+	let close = -1;
+	for (let i = open; i < raw.length; i++) {
+		const char = raw[i];
+		if (inString) {
+			if (char === "\\") i++;
+			else if (char === '"') inString = false;
+			continue;
+		}
+		if (char === '"') inString = true;
+		else if (char === "{") depth++;
+		else if (char === "}") {
+			depth--;
+			if (depth === 0) {
+				close = i;
+				break;
+			}
+		}
+	}
+	if (close < 0) return null;
+
+	const body = raw.slice(open + 1, close);
+	const lineStart = raw.lastIndexOf("\n", keyAt);
+	const objectIndent = lineStart >= 0 ? raw.slice(lineStart + 1, keyAt).match(/^[ \t]*/)[0] : "";
+	const closingIndent = raw.slice(raw.lastIndexOf("\n", close) + 1, close).match(/^[ \t]*/)?.[0] ?? `${objectIndent}  `;
+	const entryIndent = body.match(/\n([ \t]+)"/)?.[1] ?? `${closingIndent}  `;
+	const entry = `${JSON.stringify(key)}: ${JSON.stringify(value)}`;
+
+	const trimmed = body.replace(/\s+$/, "");
+	const lines = trimmed.split("\n");
+	if (lines.length <= 1) {
+		// Single line: expand it rather than appending a run of entries.
+		const existing = trimmed.trim().replace(/,$/, "");
+		const rebuilt = `${existing ? `\n${entryIndent}${existing},` : ""}\n${entryIndent}${entry}\n${closingIndent}`;
+		const next = raw.slice(0, open + 1) + rebuilt + raw.slice(close);
+		return JSON.parse(next) ? next : null;
+	}
+	const head = lines.slice(0, -1).join("\n");
+	const last = lines[lines.length - 1].replace(/,\s*$/, "");
+	const rebuilt = `${head}\n${last},\n${entryIndent}${entry}\n${closingIndent}`;
+	const next = raw.slice(0, open + 1) + rebuilt + raw.slice(close);
+	try {
+		JSON.parse(next);
+	} catch {
+		return null;
+	}
+	return next;
+}
+
 async function applyAction(action) {
 	switch (action.kind) {
 		case "create":
@@ -540,11 +656,21 @@ async function applyAction(action) {
 		}
 		case "json-script": {
 			const target = abs(action.dest);
-			const raw = (await readText(target)) ?? "{}";
+			const raw = (await readText(target)) ?? "{}\n";
 			const data = JSON.parse(raw);
 			data.scripts = data.scripts ?? {};
 			if (data.scripts[action.key] && data.scripts[action.key] !== action.value) return `skipped ${action.dest} (${action.key} differs)`;
-			data.scripts[action.key] = action.value;
+
+			// Insert one line instead of re-serialising. A JSON round trip
+			// rewrites the whole file - indentation, key order, blank lines - so
+			// a one-line addition arrives as a hundred-line diff.
+			const inserted = insertScriptLine(raw, action.key, action.value);
+			if (inserted !== null) {
+				await writeWithBackup(action.dest, inserted);
+				return `json-script ${action.dest}#${action.key}`;
+			}
+			// A shape the scanner does not understand: fall back to a parse and
+			// rewrite with the file's own indentation.
 			const indent = raw.includes('\n\t"') ? "\t" : "  ";
 			await writeWithBackup(action.dest, `${JSON.stringify(data, null, indent)}\n`);
 			return `json-script ${action.dest}#${action.key}`;
@@ -956,6 +1082,119 @@ async function review() {
 	return report.ok ? 0 : 1;
 }
 
+// --- record ---------------------------------------------------------------
+
+function gh(args) {
+	return spawnSync("gh", args, { cwd: ROOT, encoding: "utf8" });
+}
+
+function hasArtifactExtension() {
+	const out = gh(["extension", "list"]);
+	return out.status === 0 && /gh-pr-artifact/.test(out.stdout ?? "");
+}
+
+/** A full commit OID is what the artifact API accepts; expand a short one. */
+function fullCommit(short) {
+	if (!short) return null;
+	if (/^[0-9a-f]{40}$|^[0-9a-f]{64}$/.test(short)) return short;
+	const out = spawnSync("git", ["rev-parse", short], { cwd: ROOT, encoding: "utf8" });
+	if (out.status !== 0) die(`cannot resolve "${short}" to a commit in this repository`);
+	const oid = (out.stdout ?? "").trim();
+	if (!/^[0-9a-f]{40}$|^[0-9a-f]{64}$/.test(oid)) die(`git rev-parse returned "${oid}", which is not a full commit OID`);
+	return oid;
+}
+
+function currentPullRequest() {
+	const out = gh(["pr", "view", "--json", "number,url"]);
+	if (out.status !== 0) return null;
+	try {
+		const data = JSON.parse(out.stdout ?? "{}");
+		return data.url ?? (data.number ? String(data.number) : null);
+	} catch {
+		return null;
+	}
+}
+
+/**
+ * Publish one record. An artifact replaces itself when republished under the
+ * same name, which is why the spec keeps one object across both gates instead
+ * of accumulating dated files.
+ *
+ * Where no artifact tab exists - another host, an old gh, an issue - the record
+ * goes up as a comment. Say which happened; never imply an artifact was
+ * published when it was not.
+ */
+async function record() {
+	const kind = parsed.positionals[1];
+	if (!kind || !RECORD_KINDS.includes(kind)) {
+		die(`usage: harness record ${RECORD_KINDS.join("|")} --body-file <file> [--pr <url|number> | --issue <number>] [--commit <oid>] [--attach <file>[,<file>]] [--dry-run]`);
+	}
+	const bodyFile = option("body-file");
+	if (!bodyFile) die("--body-file <file> is required (the Markdown you want to publish)");
+	if (!(await exists(path.resolve(ROOT, bodyFile)))) die(`no such file: ${bodyFile}`);
+
+	const issueOption = option("issue");
+	const prOption = option("pr");
+	const target = prOption ?? issueOption ?? currentPullRequest();
+	if (!target) die("no pull request found for this branch - pass --pr <url|number> or --issue <number>");
+
+	const name = option("name") ?? kind;
+	const commit = fullCommit(option("commit"));
+	const attachments = (option("attach") ?? "").split(",").map((entry) => entry.trim()).filter(Boolean);
+	const onIssue = Boolean(issueOption) && !prOption;
+
+	// An artifact is a pull request object today, and the extension that
+	// publishes one is not installed by default. Say so rather than fail late.
+	const artifactPath = !onIssue && hasArtifactExtension();
+	const plan = artifactPath
+		? {
+				mode: "artifact",
+				argv: [
+					"pr-artifact", "publish", String(target),
+					"--name", name,
+					"--body-file", bodyFile,
+					...(commit ? ["--commit", commit] : []),
+					...attachments.flatMap((file) => ["--attach", file]),
+				],
+			}
+		: {
+				mode: "comment",
+				argv: [
+					onIssue ? "issue" : "pr", "comment", String(target),
+					"--body-file", bodyFile,
+				],
+			};
+
+	if (flag("dry-run")) {
+		const payload = { kind, name, target, mode: plan.mode, command: `gh ${plan.argv.join(" ")}`, commit, attachments };
+		if (AS_JSON) console.log(JSON.stringify(payload, null, 2));
+		else print(`would publish "${name}" as a ${plan.mode}\n  gh ${plan.argv.join(" ")}`);
+		return 0;
+	}
+
+	const run = gh(plan.argv);
+	if (run.status !== 0) {
+		const detail = (run.stderr ?? "").trim() || (run.stdout ?? "").trim() || `gh exited ${run.status}`;
+		process.stderr.write(`harness: publishing "${name}" failed: ${detail}\n`);
+		return 1;
+	}
+
+	// Verify by reading back: a zero exit is not evidence the record exists.
+	if (plan.mode === "artifact") {
+		const listed = gh(["pr-artifact", "list", String(target)]);
+		const confirmed = listed.status === 0 && new RegExp(`(^|\\s)${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(\\s|$)`).test(listed.stdout ?? "");
+		if (!confirmed) {
+			process.stderr.write(`harness: gh reported success but "${name}" is not in the pull request's artifact list\n`);
+			return 1;
+		}
+	}
+
+	const where = plan.mode === "artifact" ? `artifact "${name}" on ${target}` : `comment on ${target} (no artifact tab available - install github/gh-pr-artifact to publish an artifact)`;
+	if (AS_JSON) console.log(JSON.stringify({ kind, name, target, mode: plan.mode, verified: true }, null, 2));
+	else print(`published ${kind} as ${where}`);
+	return 0;
+}
+
 // --- main -----------------------------------------------------------------
 
 const detected = await detect();
@@ -975,6 +1214,10 @@ switch (command) {
 	}
 	case "review": {
 		process.exitCode = await review();
+		break;
+	}
+	case "record": {
+		process.exitCode = await record();
 		break;
 	}
 	case "init":
