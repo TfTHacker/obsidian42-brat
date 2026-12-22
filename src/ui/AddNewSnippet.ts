@@ -1,14 +1,14 @@
 import { type ButtonComponent, Modal, Setting } from "obsidian";
 import { grabSnippetList, parseSnippetAddress, type SnippetSource } from "../features/githubUtils";
-import { snippetAdd } from "../features/snippets";
+import { snippetAdd, snippetsAdd } from "../features/snippets";
 import { getTranslations } from "../i18n";
 import type BratPlugin from "../main";
 import { GHRateLimitError } from "../utils/GitHubAPIErrors";
 import { toastMessage } from "../utils/notifications";
-import { GenericFuzzySuggester } from "./GenericFuzzySuggester";
+import { PickSnippets } from "./PickSnippets";
 
 /**
- * Asks for a CSS snippet on GitHub. If only a repository is given, the user picks one of its CSS files
+ * Asks for a CSS snippet on GitHub. If only a repository is given, the user picks from its CSS files
  */
 export default class AddNewSnippet extends Modal {
 	private address = "";
@@ -76,7 +76,7 @@ export default class AddNewSnippet extends Modal {
 			const paths = await grabSnippetList(source, this.getToken());
 			if (paths.length === 0) toastMessage(this.plugin, text.noCssFiles(source.repo));
 			else if (paths.length === 1) await this.add({ ...source, path: paths[0] });
-			else this.pickSnippet(source, paths);
+			else new PickSnippets(this.plugin, source, paths, (picked) => void this.addPicked(picked)).open();
 		} catch (error) {
 			this.reportError(error);
 		} finally {
@@ -96,12 +96,17 @@ export default class AddNewSnippet extends Modal {
 		toastMessage(this.plugin, message);
 	}
 
-	private pickSnippet(source: SnippetSource, paths: string[]): void {
-		const suggester = new GenericFuzzySuggester(this.plugin);
-		suggester.setSuggesterData(paths.map((path) => ({ display: path, info: path })));
-		suggester.display((item) => {
-			void this.add({ ...source, path: item.info as string });
-		});
+	private async addPicked(sources: SnippetSource[]): Promise<void> {
+		if (sources.length === 1) {
+			await this.add(sources[0]);
+			return;
+		}
+		this.addButton?.setDisabled(true);
+		try {
+			if (await snippetsAdd(this.plugin, sources)) this.finish();
+		} finally {
+			this.addButton?.setDisabled(false);
+		}
 	}
 
 	private async add(source: SnippetSource): Promise<void> {
@@ -113,8 +118,13 @@ export default class AddNewSnippet extends Modal {
 			toastMessage(this.plugin, error instanceof Error ? error.message : String(error));
 			return;
 		}
+		this.finish();
+	}
+
+	private finish(): void {
 		this.onSubmitted?.();
-		this.close();
+		// The user can close the window while snippets are being installed
+		if (this.contentEl.isConnected) this.close();
 	}
 
 	onClose(): void {

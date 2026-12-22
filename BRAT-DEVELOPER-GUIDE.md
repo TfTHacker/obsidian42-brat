@@ -151,7 +151,7 @@ Use this list to manage beta themes tracked by BRAT.
 
 BRAT can install CSS snippets from GitHub and keep them up to date. A repository needs no special layout: each entry in the list is one `.css` file.
 
-- To add a snippet, paste the link to its `.css` file. If you enter a repository instead, BRAT lists its `.css` files to choose from.
+- To add a snippet, paste the link to its `.css` file. If you enter a repository instead, BRAT lists its `.css` files and you can tick the ones you want. Files that are added to the repository later are not installed automatically.
 - Snippets come from the default branch, or from the branch in the link. Branch names that contain a `/` are not supported.
 - If you change a snippet in your vault, BRAT does not overwrite it with updates.
 - If you delete the file but keep the snippet in the list, BRAT installs it again at the next update check.

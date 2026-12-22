@@ -262,7 +262,16 @@ export const de = {
 		address: "GitHub-Link",
 		addressDesc: "Link zu einer .css-Datei. Oder gib ein Repository ein, um eine seiner .css-Dateien auszuwählen.",
 	},
+	pickSnippetsModal: {
+		title: "CSS-Snippets auswählen",
+		selectAll: "Alle auswählen",
+		alreadyInList: "Bereits in der Liste",
+		add: (count: number): string => `Ausgewählte hinzufügen (${count})`,
+	},
 	snippetMessages: {
+		installing: "CSS-Snippets werden installiert",
+		installedCount: (installed: number, total: number): string => `Installierte und aktivierte CSS-Snippets: ${installed} von ${total}`,
+		moreProblems: (count: number): string => `Weitere Probleme: ${count}. Siehe Entwicklerkonsole.`,
 		invalidAddress: "Das ist kein Link zu einem GitHub-Repository oder einer .css-Datei.",
 		unsafeName: (label: string): string => `${label}: Der Dateiname ist zu lang oder enthält nicht erlaubte Zeichen.`,
 		alreadyInList: "Dieses Snippet ist bereits in der Liste.",

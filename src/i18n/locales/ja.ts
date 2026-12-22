@@ -257,7 +257,17 @@ export const ja = {
 		address: "GitHub のリンク",
 		addressDesc: ".css ファイルへのリンク。リポジトリを入力すると、その .css ファイルから選択できます。",
 	},
+	pickSnippetsModal: {
+		title: "CSS スニペットを選択",
+		selectAll: "すべて選択",
+		alreadyInList: "すでに一覧にあります",
+		add: (count: number): string => `選択した項目を追加 (${count})`,
+	},
 	snippetMessages: {
+		installing: "CSS スニペットをインストールしています",
+		installedCount: (installed: number, total: number): string =>
+			`インストールして有効にした CSS スニペット：${total} 件中 ${installed} 件`,
+		moreProblems: (count: number): string => `その他の問題：${count} 件。開発者コンソールを確認してください。`,
 		invalidAddress: "GitHub リポジトリまたは .css ファイルへのリンクではありません。",
 		unsafeName: (label: string): string => `${label}: ファイル名が長すぎるか、使用できない文字が含まれています。`,
 		alreadyInList: "このスニペットはすでに一覧にあります。",

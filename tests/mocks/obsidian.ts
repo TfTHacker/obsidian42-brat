@@ -410,6 +410,8 @@ export class TextComponent {
 	}
 }
 
+export class SearchComponent {}
+
 export class TFile {}
 
 export const moment = {
