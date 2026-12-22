@@ -31,7 +31,7 @@ import { fileURLToPath } from "node:url";
 
 const SELF = fileURLToPath(import.meta.url);
 
-const HARNESS_VERSION = "1.9.5";
+const HARNESS_VERSION = "1.9.6";
 const SELF_DIR = path.dirname(fileURLToPath(import.meta.url));
 // Resolution order matters: a vendored copy at `<repo>/.odh/harness.mjs` finds
 // its templates at `.odh/templates`; the skill copy finds them one level up.
@@ -1116,13 +1116,32 @@ function currentPullRequest() {
 }
 
 /**
+ * Find this harness's own record comment for a name: the first comment whose
+ * body starts with the marker. Returning the id is what lets `record` edit a
+ * spec in place instead of posting a second, competing copy.
+ */
+function findRecordComment(repoSlug, number, marker) {
+	const listing = gh(["api", `repos/${repoSlug}/issues/${number}/comments`, "--paginate"]);
+	if (listing.status !== 0) return null;
+	let comments;
+	try {
+		comments = JSON.parse(listing.stdout ?? "[]");
+	} catch {
+		return null;
+	}
+	if (!Array.isArray(comments)) return null;
+	const match = comments.find((entry) => typeof entry?.body === "string" && entry.body.startsWith(marker));
+	return match ? String(match.id) : null;
+}
+
+/**
  * Publish one record. An artifact replaces itself when republished under the
  * same name, which is why the spec keeps one object across both gates instead
  * of accumulating dated files.
  *
  * Where no artifact tab exists - another host, an old gh, an issue - the record
- * goes up as a comment. Say which happened; never imply an artifact was
- * published when it was not.
+ * goes up as a comment, and the comment is edited in place on the next run.
+ * Say which happened; never imply an artifact was published when it was not.
  */
 async function record() {
 	const kind = parsed.positionals[1];
@@ -1165,10 +1184,28 @@ async function record() {
 				],
 			};
 
+	// A record is one document per name, not a diary. On the comment route the
+	// harness marks its own comment and edits it in place, so a second run of
+	// `record spec` replaces the spec instead of stacking a second copy.
+	const marker = `<!-- odh-record ${name} -->`;
+	const commentNumber = String(target).match(/(\d+)\/?$/)?.[1];
+	const repoSlug = gh(["repo", "view", "--json", "nameWithOwner", "-q", ".nameWithOwner"]).stdout?.trim() ?? "";
+	const previousComment = commentNumber && repoSlug ? findRecordComment(repoSlug, commentNumber, marker) : null;
+
+	if (onIssue || !artifactPath) {
+		// Compose the marked body once, so create and update publish byte-identical text.
+		const markedBody = path.join(os.tmpdir(), `odh-record-${name.replace(/[^\w.-]/g, "-")}.md`);
+		await writeFile(markedBody, `${marker}\n${await readFile(path.resolve(ROOT, bodyFile), "utf8")}`);
+		plan.argv = previousComment
+			? ["api", "--method", "PATCH", `repos/${repoSlug}/issues/comments/${previousComment}`, "-F", `body=@${markedBody}`]
+			: [(onIssue ? "issue" : "pr"), "comment", String(target), "--body-file", markedBody];
+		plan.updates = Boolean(previousComment);
+	}
+
 	if (flag("dry-run")) {
-		const payload = { kind, name, target, mode: plan.mode, command: `gh ${plan.argv.join(" ")}`, commit, attachments };
+		const payload = { kind, name, target, mode: plan.mode, updated: Boolean(plan.updates), command: `gh ${plan.argv.join(" ")}`, commit, attachments };
 		if (AS_JSON) console.log(JSON.stringify(payload, null, 2));
-		else print(`would publish "${name}" as a ${plan.mode}\n  gh ${plan.argv.join(" ")}`);
+		else print(`would publish "${name}" as a ${plan.mode}${plan.updates ? " (editing the existing record comment)" : ""}\n  gh ${plan.argv.join(" ")}`);
 		return 0;
 	}
 
@@ -1187,11 +1224,27 @@ async function record() {
 			process.stderr.write(`harness: gh reported success but "${name}" is not in the pull request's artifact list\n`);
 			return 1;
 		}
+	} else if (repoSlug && commentNumber) {
+		// One marked comment per name. Two would mean the update path posted a
+		// second copy instead of editing the first.
+		const listing = gh(["api", `repos/${repoSlug}/issues/${commentNumber}/comments`, "--paginate"]);
+		let copies = 0;
+		try {
+			const comments = JSON.parse(listing.stdout ?? "[]");
+			copies = Array.isArray(comments) ? comments.filter((entry) => typeof entry?.body === "string" && entry.body.startsWith(marker)).length : 0;
+		} catch {
+			copies = 1; // unreadable listing is not proof of a duplicate
+		}
+		if (copies > 1) {
+			process.stderr.write(`harness: the record comment was duplicated (${copies} copies of "${name}")\n`);
+			return 1;
+		}
 	}
 
+	const verb = plan.updates ? "updated" : "published";
 	const where = plan.mode === "artifact" ? `artifact "${name}" on ${target}` : `comment on ${target} (no artifact tab available - install github/gh-pr-artifact to publish an artifact)`;
-	if (AS_JSON) console.log(JSON.stringify({ kind, name, target, mode: plan.mode, verified: true }, null, 2));
-	else print(`published ${kind} as ${where}`);
+	if (AS_JSON) console.log(JSON.stringify({ kind, name, target, mode: plan.mode, updated: Boolean(plan.updates), verified: true }, null, 2));
+	else print(`${verb} ${kind} as ${where}`);
 	return 0;
 }
 

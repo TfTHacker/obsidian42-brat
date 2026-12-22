@@ -414,7 +414,7 @@ result traces to a requirement. Give deferred scope its own follow-up issue with
 a backlink. Keep the spec stable and small; put execution detail and evidence in
 the plan and the verification record.
 
-<!-- odh:begin testing v9 -->
+<!-- odh:begin testing v10 -->
 ## Testing
 
 Two layers, no test framework. Unit tests run headless in Node; UI and
@@ -521,8 +521,9 @@ only for a repository with no tracker (`records: files` in
    Approve or request changes." No production code starts before approval.
 
 An artifact or a comment is a record, not a permission. The approval itself is
-a human comment on the issue or pull request; name the approver, the date and
-the comment link inside the record you publish next.
+a human comment on the issue or pull request; inside the record you publish next,
+state the approval date and nothing about the channel it came through - no
+application, client or device name.
 
 After both approvals, use the test-driven cycle below and publish
 `verification` against the pull request, pinned to the tested commit: commands,
