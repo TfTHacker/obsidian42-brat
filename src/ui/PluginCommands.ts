@@ -20,7 +20,7 @@ export default class PluginCommands {
 			name: "Plugins: Add a beta plugin for testing (with or without version)",
 			showInRibbon: true,
 			callback: () => {
-				this.plugin.betaPlugins.displayAddNewPluginModal(false, true);
+				this.plugin.betaPlugins.displayAddNewPluginModal(false, true, "", "", "", () => this.plugin.settingsTab.update());
 			},
 		},
 		{
@@ -282,7 +282,7 @@ export default class PluginCommands {
 			name: "Themes: Grab a beta theme for testing from a Github repository",
 			showInRibbon: true,
 			callback: () => {
-				new AddNewTheme(this.plugin).open();
+				new AddNewTheme(this.plugin, false, () => this.plugin.settingsTab.update()).open();
 			},
 		},
 		{

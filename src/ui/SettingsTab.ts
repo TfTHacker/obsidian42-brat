@@ -7,6 +7,7 @@ import type {
 	SettingDefinitionGroup,
 	SettingDefinitionItem,
 	SettingDefinitionList,
+	SettingDefinitionPage,
 	SettingGroupItem,
 	ToggleComponent,
 } from "obsidian";
@@ -54,9 +55,11 @@ export class BratSettingsTab extends PluginSettingTab {
 		const text = getTranslations().settings;
 
 		return [
+			this.createPluginPageDefinition(),
+			this.createThemePageDefinition(),
 			{
-				type: "group",
-				heading: text.general.heading,
+				type: "page",
+				name: text.general.heading,
 				items: [
 					{
 						name: text.general.autoEnablePluginsAfterInstallation.name,
@@ -93,11 +96,9 @@ export class BratSettingsTab extends PluginSettingTab {
 					},
 				],
 			},
-			this.createPluginListDefinition(),
-			this.createThemeListDefinition(),
 			{
-				type: "group",
-				heading: text.monitoring.heading,
+				type: "page",
+				name: text.monitoring.heading,
 				items: [
 					{
 						name: text.monitoring.enableNotifications.name,
@@ -136,8 +137,8 @@ export class BratSettingsTab extends PluginSettingTab {
 				],
 			},
 			{
-				type: "group",
-				heading: text.githubPersonalAccessToken.heading,
+				type: "page",
+				name: text.githubPersonalAccessToken.heading,
 				items: [
 					{
 						name: text.githubPersonalAccessToken.personalAccessToken.name,
@@ -580,25 +581,47 @@ export class BratSettingsTab extends PluginSettingTab {
 		});
 	}
 
+	private createPluginPageDefinition(): SettingDefinitionPage<BratSettingsKey> {
+		return {
+			type: "page",
+			name: getTranslations().settings.betaPluginList.heading,
+			displayValue: () => String(this.plugin.settings.pluginList.length),
+			status: () => (this.hasPluginWithMissingSecret() ? "warning" : null),
+			items: [this.createPluginListDefinition()],
+		};
+	}
+
+	private createThemePageDefinition(): SettingDefinitionPage<BratSettingsKey> {
+		return {
+			type: "page",
+			name: getTranslations().settings.betaThemeList.heading,
+			displayValue: () => String(this.plugin.settings.themesList.length),
+			items: [this.createThemeListDefinition()],
+		};
+	}
+
+	private hasPluginWithMissingSecret(): boolean {
+		const { pluginList, pluginSubListFrozenVersion } = this.plugin.settings;
+		return pluginSubListFrozenVersion.some(
+			({ repo, tokenName }) => tokenName && pluginList.includes(repo) && !this.plugin.app.secretStorage.getSecret(tokenName),
+		);
+	}
+
 	private createPluginListDefinition(): SettingDefinitionList<BratSettingsKey> {
 		const text = getTranslations().settings;
 		const frozenVersions = new Map(this.plugin.settings.pluginSubListFrozenVersion.map((f) => [f.repo, f]));
 
 		return {
 			type: "list",
-			heading: text.betaPluginList.heading,
-			emptyState: text.betaPluginList.emptyState,
-			search: this.createListSearch(text.betaPluginList.filterPlaceholder),
-			addItem: {
-				name: text.betaPluginList.addBetaPlugin,
-				action: () => {
-					this.plugin.betaPlugins.displayAddNewPluginModal(true, false, "", "", "", () => this.update());
-				},
-			},
+			// The add row counts as an item, so leave the filter out while there is nothing to filter.
+			search: this.plugin.settings.pluginList.length ? this.createListSearch(text.betaPluginList.filterPlaceholder) : undefined,
 			items: [
-				// Only show the "edit/remove" guidance when there is at least one plugin;
-				// otherwise the list is empty and the emptyState message is shown instead.
-				...(this.plugin.settings.pluginList.length ? [this.createPluginListDescriptionItem()] : []),
+				this.createAddRowDefinition(
+					text.betaPluginList.addBetaPlugin,
+					() => this.plugin.betaPlugins.displayAddNewPluginModal(true, false, "", "", "", () => this.update()),
+					// The "edit/remove" guidance only makes sense when there is at least one plugin.
+					() => (this.plugin.settings.pluginList.length ? this.createPluginListDescriptionFragment() : text.betaPluginList.emptyState),
+				),
 				...this.plugin.settings.pluginList.map((repository) => {
 					const trackedPlugin = frozenVersions.get(repository);
 					return {
@@ -618,43 +641,36 @@ export class BratSettingsTab extends PluginSettingTab {
 
 		return {
 			type: "list",
-			heading: text.betaThemeList.heading,
-			emptyState: text.betaThemeList.emptyState,
-			search: this.createListSearch(text.betaThemeList.filterPlaceholder),
-			addItem: {
-				name: text.betaThemeList.addBetaTheme,
-				action: () => {
-					this.plugin.app.setting.close();
-					new AddNewTheme(this.plugin, true, () => this.update()).open();
-				},
-			},
-			items: this.plugin.settings.themesList.map((theme) => ({
-				name: theme.repo,
-				desc: this.createPausedText("theme", theme.repo).trim(),
-				render: (setting) => {
-					this.renderTrackedThemeSetting(setting, theme);
-				},
-			})),
+			search: this.plugin.settings.themesList.length ? this.createListSearch(text.betaThemeList.filterPlaceholder) : undefined,
+			items: [
+				this.createAddRowDefinition(
+					text.betaThemeList.addBetaTheme,
+					() => new AddNewTheme(this.plugin, true, () => this.update()).open(),
+					() => (this.plugin.settings.themesList.length ? "" : text.betaThemeList.emptyState),
+				),
+				...this.plugin.settings.themesList.map((theme) => ({
+					name: theme.repo,
+					desc: this.createPausedText("theme", theme.repo).trim(),
+					render: (setting: Setting) => {
+						this.renderTrackedThemeSetting(setting, theme);
+					},
+				})),
+			],
 		};
 	}
 
-	private createPluginListDescriptionItem(): SettingGroupItem<BratSettingsKey> {
-		const guideUrl =
-			"https://github.com/TfTHacker/obsidian42-brat/blob/main/BRAT-DEVELOPER-GUIDE.md#managing-beta-plugin-and-theme-lists-in-settings";
-
+	/** First row of a list: a short description (or a note that the list is empty) and a labelled button to add to it. */
+	private createAddRowDefinition(
+		buttonText: string,
+		onAdd: () => void,
+		getDescription: () => string | DocumentFragment,
+	): SettingGroupItem<BratSettingsKey> {
 		return {
 			name: "",
 			searchable: false,
-			render: (setting) => {
-				setting.settingEl.empty();
-				const line = setting.settingEl.createDiv();
-				line.createSpan({
-					text: getTranslations().settings.betaPluginList.description.editAndRemove,
-				});
-				line.appendText(" ");
-				line.createEl("a", {
-					href: guideUrl,
-					text: "Learn more",
+			render: (setting: Setting) => {
+				setting.setDesc(getDescription()).addButton((btn: ButtonComponent) => {
+					btn.setButtonText(buttonText).setCta().onClick(onAdd);
 				});
 			},
 		};

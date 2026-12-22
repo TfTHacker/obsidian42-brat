@@ -15,6 +15,7 @@ export interface PluginVersion {
 	token?: string; // optional private API key
 	tokenName?: string; // name of secret in SecretStorage for per-repo token
 	isIncompatible?: boolean; // if the plugin is incompatible
+	pluginId?: string; // id in the manifest of the installed plugin, used to notice when a repository changes it
 }
 
 /** Something a pause can still let through */
@@ -77,6 +78,7 @@ export const DEFAULT_SETTINGS: Settings = {
  * @param  specifyVersion  - if the plugin needs to stay at the frozen version, we need to also record the version
  * @param  isIncompatible - if the plugin is incompatible
  * @param  secretName - optional: name of secret in SecretStorage for this repo
+ * @param  pluginId - optional: id in the manifest of the installed plugin
  */
 export function addBetaPluginToList(
 	plugin: BratPlugin,
@@ -84,6 +86,7 @@ export function addBetaPluginToList(
 	specifyVersion = "latest",
 	isIncompatible = false,
 	secretName = "",
+	pluginId?: string,
 ): void {
 	if (!plugin.settings.pluginList.contains(repositoryPath)) {
 		plugin.settings.pluginList.unshift(repositoryPath);
@@ -100,6 +103,7 @@ export function addBetaPluginToList(
 			token: undefined, // Don't store token in settings
 			tokenName: secretName || existingFrozenPlugin.tokenName,
 			isIncompatible: isIncompatible || undefined,
+			pluginId: pluginId ?? existingFrozenPlugin.pluginId,
 		});
 	} else {
 		plugin.settings.pluginSubListFrozenVersion.unshift({
@@ -108,6 +112,7 @@ export function addBetaPluginToList(
 			token: undefined, // Don't store token in settings
 			tokenName: secretName || undefined,
 			isIncompatible: isIncompatible || undefined,
+			pluginId,
 		});
 	}
 	// Every branch above mutates settings, so always persist.
@@ -164,6 +169,27 @@ export function existBetaThemeinInList(
 		(t) => t.repo === repositoryPath,
 	);
 	return !!testIfThemExists;
+}
+
+/**
+ * Remembers which plugin id a repository installs
+ *
+ * @param plugin - the plugin object
+ * @param repositoryPath - path to the GitHub repository
+ * @param pluginId - the id in the plugin's manifest
+ */
+export function updatePluginId(
+	plugin: BratPlugin,
+	repositoryPath: string,
+	pluginId: string,
+): void {
+	const versions = plugin.settings.pluginSubListFrozenVersion;
+	const trackedPlugin = versions.find((p) => p.repo === repositoryPath);
+	if (trackedPlugin?.pluginId === pluginId) return;
+	// Plugins added by old BRAT versions can be missing here
+	if (trackedPlugin) trackedPlugin.pluginId = pluginId;
+	else versions.unshift({ repo: repositoryPath, version: "latest", pluginId });
+	void plugin.saveSettings();
 }
 
 /**

@@ -174,6 +174,11 @@ export const zhCn = {
 			rateLimitToast: (): string => "GitHub API 请求额度已用尽。可以在 BRAT 设置中添加个人访问令牌以提高额度。详情请查看文档。",
 			gitHubResponseToast: (message: string): string => `${message} `,
 		},
+		pluginId: {
+			label: (id: string): string => `插件 ID：${id}`,
+			changed: (oldId: string): string => `与已安装版本的 ID（${oldId}）不同。`,
+			alreadyUsed: (name: string): string => `已被已安装的插件 ${name} 使用。`,
+		},
 		version: {
 			selectVersion: "选择版本",
 			selectVersionEllipsis: "选择版本...",

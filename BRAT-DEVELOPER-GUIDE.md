@@ -129,6 +129,7 @@ Use this list to manage repositories you added through the command **"add a beta
 - Click the **edit** button next to a plugin to change the tracked version and related settings.
 - Click the **pause** button next to a plugin to stop its updates for a while, for example when a new version is broken. While it is paused you can still allow single things: the check at startup, the update-all command, updating by hand (allowed by default) and notices.
 - Click the red **X** button next to a plugin to remove it from BRAT tracking.
+- BRAT remembers the plugin id each repository installs. If a later release uses another id, BRAT does not update the plugin and tells you. To install it anyway, use the **edit** button and confirm the new id.
 
 ### Beta theme list
 
