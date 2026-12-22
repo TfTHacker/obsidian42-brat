@@ -610,10 +610,8 @@ _This section is managed by `obsidian-dev-harness`. Edit freely outside the
   GitHub fetch; the default run stubs it and needs no network.
 - What the e2e layer answers here: `window.bratAPI`, dev console output, the
   settings tab and modals, and persistence across a plugin reload.
-- `tests/e2e/run-obsidian-cli.mjs` predates the harness template and carries 18
-  assertions inline through its own `check(name, fn)` helper. The template's
-  `tests/e2e/checks/*.mjs` layout does not apply to this repo yet; port the
-  checks before upgrading that runner.
+- `tests/e2e/checks/brat.mjs` holds this repo's checks; the runner itself is a
+  managed template file. Add assertions there, never in the runner.
 - CLI quirks worth remembering: `vault=` must come first, `eval` prints
   `=> value`, and the CLI exits 0 even when the command failed — the runner
   treats any `Error:` line in the output as a failure.
