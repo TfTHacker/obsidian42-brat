@@ -27,6 +27,15 @@ jobs:
         env:
           HUSKY: 0
 
+      - name: Ensure the harness is installed
+        # .odh/ holds the harness CLI. A fresh clone, a branch switch, or a repo
+        # that ignores the directory leaves the scripts without the tool they
+        # call, so fetch it before the gate needs it.
+        run: |
+          if [ ! -f .odh/harness.mjs ]; then
+            curl -fsSL https://raw.githubusercontent.com/johannrichard/obsidian-dev-harness/main/install.sh | bash -s -- init --apply
+          fi
+
       - name: Run unit tests
         run: npm run test:unit
 

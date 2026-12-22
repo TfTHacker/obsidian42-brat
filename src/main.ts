@@ -125,11 +125,20 @@ export default class BratPlugin extends Plugin {
 				let modal: AddNewPluginModal | AddNewTheme;
 				switch (which) {
 					case "plugin":
-						modal = new AddNewPluginModal(this, this.betaPlugins, true, false, params[which], params.version ? params.version : undefined);
+						modal = new AddNewPluginModal(
+							this,
+							this.betaPlugins,
+							true,
+							false,
+							params[which],
+							params.version ? params.version : undefined,
+							undefined,
+							() => this.settingsTab.update(),
+						);
 						modal.open();
 						break;
 					case "theme":
-						modal = new AddNewTheme(this);
+						modal = new AddNewTheme(this, false, () => this.settingsTab.update());
 						modal.address = params[which];
 						modal.open();
 						break;

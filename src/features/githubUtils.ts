@@ -281,8 +281,14 @@ export const isPrivateRepo = async (
 	}
 };
 
+const RELEASES_PER_PAGE = 100; // maximum page size of the GitHub API
+const MAX_RELEASE_PAGES = 10; // safety stop, so one repository cannot use up the rate limit
+
 /**
- * Fetches available release versions from a GitHub repository
+ * Fetches available release versions from a GitHub repository.
+ * GitHub returns at most 100 releases per request, so this keeps requesting
+ * pages until it has all of them (up to 1000 releases). If a later page fails,
+ * the versions loaded so far are returned.
  *
  * @param repository - path to GitHub repository in format USERNAME/repository
  * @returns array of version strings, or null if error
@@ -294,20 +300,39 @@ export const fetchReleaseVersions = async (
 ): Promise<ReleaseVersion[] | null> => {
 	const apiUrl = `https://api.github.com/repos/${repository}/releases`;
 	try {
-		const response: RequestUrlResponse = await gitHubRequest({
-			url: `${apiUrl}?per_page=100`,
-			headers: accessToken
-				? {
-						Authorization: `Token ${accessToken}`,
-					}
-				: {},
-		});
-		const data = response.json as unknown;
-		if (!Array.isArray(data)) return null;
-		return data.map((release: { tag_name: string; prerelease: boolean }) => ({
-			version: release.tag_name,
-			prerelease: release.prerelease,
-		}));
+		const versions: ReleaseVersion[] = [];
+		for (let page = 1; page <= MAX_RELEASE_PAGES; page++) {
+			let response: RequestUrlResponse;
+			try {
+				response = await gitHubRequest({
+					url: `${apiUrl}?per_page=${RELEASES_PER_PAGE}&page=${page}`,
+					headers: accessToken
+						? {
+								Authorization: `Token ${accessToken}`,
+							}
+						: {},
+				});
+			} catch (error) {
+				// Nothing loaded yet: let the caller report the problem
+				if (versions.length === 0) throw error;
+				// Otherwise the newest versions are still usable, so keep those
+				console.error(
+					`BRAT: could not load all releases of ${repository}, showing the newest ${versions.length}`,
+					error,
+				);
+				break;
+			}
+			const data = response.json as unknown;
+			if (!Array.isArray(data)) return null;
+			versions.push(
+				...data.map((release: { tag_name: string; prerelease: boolean }) => ({
+					version: release.tag_name,
+					prerelease: release.prerelease,
+				})),
+			);
+			if (data.length < RELEASES_PER_PAGE) break;
+		}
+		return versions;
 	} catch (error) {
 		if (
 			error instanceof GHRateLimitError ||

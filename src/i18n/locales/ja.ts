@@ -159,6 +159,11 @@ export const ja = {
 				`${message} BRAT 設定で個人アクセストークンを追加すると、より高い制限を利用できます。詳しくはドキュメントを参照してください。`,
 			gitHubResponseToast: (message: string): string => `${message} `,
 		},
+		pluginId: {
+			label: (id: string): string => `プラグイン ID：${id}`,
+			changed: (oldId: string): string => `インストール済みのバージョンの ID（${oldId}）と異なります。`,
+			alreadyUsed: (name: string): string => `インストール済みプラグイン ${name} が、すでにこの ID を使用しています。`,
+		},
 		version: {
 			selectVersion: "バージョンを選択",
 			selectVersionEllipsis: "バージョンを選択...",
