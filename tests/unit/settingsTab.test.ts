@@ -285,6 +285,8 @@ test("snippet list shows each tracked snippet with a removal button", () => {
 		setting.buttons.map((button) => button.icon),
 		["cross"],
 	);
+	assert.equal(setting.buttons[0].destructiveCalls, 1);
+	assert.equal(setting.buttons[0].warningCalls, 0);
 });
 
 test("legacy display exposes the same general toggles as declarative settings", async () => {
