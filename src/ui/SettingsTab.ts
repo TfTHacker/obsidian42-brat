@@ -55,90 +55,10 @@ export class BratSettingsTab extends PluginSettingTab {
 		const text = getTranslations().settings;
 
 		return [
-			this.createPluginPageDefinition(),
-			this.createThemePageDefinition(),
+			...this.createGeneralSettingDefinitions(),
 			{
-				type: "page",
-				name: text.general.heading,
-				items: [
-					{
-						name: text.general.autoEnablePluginsAfterInstallation.name,
-						desc: text.general.autoEnablePluginsAfterInstallation.desc,
-						control: { type: "toggle", key: "enableAfterInstall" },
-					},
-					{
-						name: text.general.autoUpdatePluginsAtStartup.name,
-						desc: text.general.autoUpdatePluginsAtStartup.desc,
-						control: { type: "toggle", key: "updateAtStartup" },
-					},
-					{
-						name: text.general.autoUpdateThemesAtStartup.name,
-						desc: text.general.autoUpdateThemesAtStartup.desc,
-						control: { type: "toggle", key: "updateThemesAtStartup" },
-					},
-					{
-						name: text.general.preferStableThemeCss.name,
-						desc: text.general.preferStableThemeCss.desc,
-						control: { type: "toggle", key: "preferStableThemeCss" },
-					},
-					{
-						name: text.general.selectLatestPluginVersionByDefault.name,
-						desc: text.general.selectLatestPluginVersionByDefault.desc,
-						control: {
-							type: "toggle",
-							key: "selectLatestPluginVersionByDefault",
-						},
-					},
-					{
-						name: text.general.allowIncompatiblePlugins.name,
-						desc: text.general.allowIncompatiblePlugins.desc,
-						control: { type: "toggle", key: "allowIncompatiblePlugins" },
-					},
-				],
-			},
-			{
-				type: "page",
-				name: text.monitoring.heading,
-				items: [
-					{
-						name: text.monitoring.enableNotifications.name,
-						desc: text.monitoring.enableNotifications.desc,
-						control: { type: "toggle", key: "notificationsEnabled" },
-					},
-					{
-						name: text.monitoring.graduationNotifications.name,
-						desc: text.monitoring.graduationNotifications.desc,
-						control: { type: "toggle", key: "notifyOnPluginGraduation" },
-					},
-					{
-						name: text.monitoring.enableLogging.name,
-						desc: text.monitoring.enableLogging.desc,
-						control: { type: "toggle", key: "loggingEnabled" },
-					},
-					{
-						name: text.monitoring.bratLogFileLocation.name,
-						desc: text.monitoring.bratLogFileLocation.desc,
-						control: {
-							type: "text",
-							key: "loggingPath",
-							placeholder: text.monitoring.bratLogFileLocation.placeholder,
-						},
-					},
-					{
-						name: text.monitoring.enableVerboseLogging.name,
-						desc: text.monitoring.enableVerboseLogging.desc,
-						control: { type: "toggle", key: "loggingVerboseEnabled" },
-					},
-					{
-						name: text.monitoring.debuggingMode.name,
-						desc: text.monitoring.debuggingMode.desc,
-						control: { type: "toggle", key: "debuggingMode" },
-					},
-				],
-			},
-			{
-				type: "page",
-				name: text.githubPersonalAccessToken.heading,
+				type: "group",
+				heading: text.githubPersonalAccessToken.heading,
 				items: [
 					{
 						name: text.githubPersonalAccessToken.personalAccessToken.name,
@@ -152,7 +72,95 @@ export class BratSettingsTab extends PluginSettingTab {
 					},
 				],
 			},
+			this.createPluginPageDefinition(),
+			this.createThemePageDefinition(),
+			this.createMonitoringPageDefinition(),
 		];
+	}
+
+	private createGeneralSettingDefinitions(): SettingDefinitionItem<BratSettingsKey>[] {
+		const text = getTranslations().settings;
+
+		return [
+			{
+				name: text.general.autoEnablePluginsAfterInstallation.name,
+				desc: text.general.autoEnablePluginsAfterInstallation.desc,
+				control: { type: "toggle", key: "enableAfterInstall" },
+			},
+			{
+				name: text.general.autoUpdatePluginsAtStartup.name,
+				desc: text.general.autoUpdatePluginsAtStartup.desc,
+				control: { type: "toggle", key: "updateAtStartup" },
+			},
+			{
+				name: text.general.autoUpdateThemesAtStartup.name,
+				desc: text.general.autoUpdateThemesAtStartup.desc,
+				control: { type: "toggle", key: "updateThemesAtStartup" },
+			},
+			{
+				name: text.general.preferStableThemeCss.name,
+				desc: text.general.preferStableThemeCss.desc,
+				control: { type: "toggle", key: "preferStableThemeCss" },
+			},
+			{
+				name: text.general.selectLatestPluginVersionByDefault.name,
+				desc: text.general.selectLatestPluginVersionByDefault.desc,
+				control: {
+					type: "toggle",
+					key: "selectLatestPluginVersionByDefault",
+				},
+			},
+			{
+				name: text.general.allowIncompatiblePlugins.name,
+				desc: text.general.allowIncompatiblePlugins.desc,
+				control: { type: "toggle", key: "allowIncompatiblePlugins" },
+			},
+		];
+	}
+
+	private createMonitoringPageDefinition(): SettingDefinitionPage<BratSettingsKey> {
+		const text = getTranslations().settings;
+
+		return {
+			type: "page",
+			name: text.monitoring.heading,
+			items: [
+				{
+					name: text.monitoring.enableNotifications.name,
+					desc: text.monitoring.enableNotifications.desc,
+					control: { type: "toggle", key: "notificationsEnabled" },
+				},
+				{
+					name: text.monitoring.graduationNotifications.name,
+					desc: text.monitoring.graduationNotifications.desc,
+					control: { type: "toggle", key: "notifyOnPluginGraduation" },
+				},
+				{
+					name: text.monitoring.enableLogging.name,
+					desc: text.monitoring.enableLogging.desc,
+					control: { type: "toggle", key: "loggingEnabled" },
+				},
+				{
+					name: text.monitoring.bratLogFileLocation.name,
+					desc: text.monitoring.bratLogFileLocation.desc,
+					control: {
+						type: "text",
+						key: "loggingPath",
+						placeholder: text.monitoring.bratLogFileLocation.placeholder,
+					},
+				},
+				{
+					name: text.monitoring.enableVerboseLogging.name,
+					desc: text.monitoring.enableVerboseLogging.desc,
+					control: { type: "toggle", key: "loggingVerboseEnabled" },
+				},
+				{
+					name: text.monitoring.debuggingMode.name,
+					desc: text.monitoring.debuggingMode.desc,
+					control: { type: "toggle", key: "debuggingMode" },
+				},
+			],
+		};
 	}
 
 	display(): void {

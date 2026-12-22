@@ -57,7 +57,8 @@ Object.assign(dom.window.HTMLElement.prototype, {
 
 const PLUGINS_PAGE = "Beta plugin list";
 const THEMES_PAGE = "Beta themes list";
-const PAGE_NAMES = [PLUGINS_PAGE, THEMES_PAGE, "General", "Monitoring", "GitHub Personal Access Token"];
+const PAGE_NAMES = [PLUGINS_PAGE, THEMES_PAGE, "Monitoring"];
+const LEGACY_GROUP_HEADINGS = [...PAGE_NAMES, "GitHub Personal Access Token"];
 
 const GENERAL_SETTING_KEYS = [
 	"enableAfterInstall",
@@ -197,11 +198,23 @@ afterEach(() => {
 	__resetSettingComponents();
 });
 
-test("declarative general settings keep every general toggle including stable-theme preference", () => {
+test("declarative general settings keep every general toggle on the root page", () => {
 	const definitions = definitionsFor(makePlugin());
-	const keys = (pageNamed(definitions, "General").items ?? []).flatMap((item) => (item.control?.key ? [item.control.key] : []));
+	const keys = definitions.flatMap((item) => (item.control?.key ? [item.control.key] : []));
 
 	assert.deepEqual(keys, GENERAL_SETTING_KEYS);
+});
+
+test("the GitHub token sits on the root page below the general settings", () => {
+	const definitions = definitionsFor(makePlugin());
+	assert.equal(
+		definitions.some((definition) => definition.type === "page" && definition.name === "GitHub Personal Access Token"),
+		false,
+		"the token must not be a page of its own",
+	);
+	const group = definitions.find((definition) => definition.type === "group");
+	assert.equal(group?.heading, "GitHub Personal Access Token");
+	assert.equal(group?.items?.[0].name, "Personal access token");
 });
 
 test("plugin and theme list searches remain available below the former API gate", () => {
@@ -272,18 +285,25 @@ test("legacy display exposes the same general toggles as declarative settings", 
 	assert.deepEqual(changedKeys, GENERAL_SETTING_KEYS);
 });
 
-test("settings open on a short list of pages, with the plugin and theme lists first", () => {
+test("settings open on the general toggles, followed by a short list of pages", () => {
 	const plugin = makePlugin();
 	plugin.settings.pluginList = Array.from({ length: 30 }, (_, index) => `owner/plugin-${index}`);
 	const definitions = definitionsFor(plugin);
 
+	const pageTypes = definitions.slice(0, GENERAL_SETTING_KEYS.length).map((definition) => definition.control?.type);
 	assert.deepEqual(
-		definitions.map((definition) => definition.type),
-		PAGE_NAMES.map(() => "page"),
+		pageTypes,
+		GENERAL_SETTING_KEYS.map(() => "toggle"),
+		"general toggles must be the first rows",
 	);
 	assert.deepEqual(
-		definitions.map((definition) => definition.name),
+		definitions.filter((definition) => definition.type === "page").map((definition) => definition.name),
 		PAGE_NAMES,
+	);
+	assert.equal(
+		definitions.some((definition) => definition.type === "page" && definition.name === "General"),
+		false,
+		"General is the root content, not a page",
 	);
 });
 
@@ -295,8 +315,10 @@ test("every setting is a searchable item on exactly one page", () => {
 	const searchableNames = (items: Definition[] = []): string[] =>
 		items.flatMap((item) => (item.items ? searchableNames(item.items) : item.searchable === false ? [] : [item.name ?? ""]));
 
+	const rootNames = searchableNames(definitions.filter((definition) => definition.type !== "page"));
+	assert.equal(rootNames.length, GENERAL_SETTING_KEYS.length + 1, "root carries the general toggles and the token row");
 	const countPerPage = PAGE_NAMES.map((name) => searchableNames(pageNamed(definitions, name).items).length);
-	assert.deepEqual(countPerPage, [1, 1, GENERAL_SETTING_KEYS.length, 6, 1]);
+	assert.deepEqual(countPerPage, [1, 1, 6]);
 	const names = searchableNames(definitions);
 	assert.ok(
 		names.every((name) => name !== ""),
@@ -426,10 +448,7 @@ test("legacy display still shows every section on one page", () => {
 
 	tab.display();
 	// The general toggles have no heading here; their own test above covers them.
-	assert.deepEqual(
-		__settingGroupHeadings,
-		PAGE_NAMES.filter((name) => name !== "General"),
-	);
+	assert.deepEqual(__settingGroupHeadings, LEGACY_GROUP_HEADINGS);
 });
 
 test("adding or editing from a list page updates that list", () => {
