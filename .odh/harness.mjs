@@ -31,7 +31,7 @@ import { fileURLToPath } from "node:url";
 
 const SELF = fileURLToPath(import.meta.url);
 
-const HARNESS_VERSION = "1.9.11";
+const HARNESS_VERSION = "1.9.12";
 const SELF_DIR = path.dirname(fileURLToPath(import.meta.url));
 // Resolution order matters: a vendored copy at `<repo>/.odh/harness.mjs` finds
 // its templates at `.odh/templates`; the skill copy finds them one level up.
@@ -1351,8 +1351,12 @@ switch (command) {
 			for (const file of await readdir(backup)) {
 				await copyFile(path.join(backup, file), path.join(pluginDir, file));
 			}
-			spawnSync(obsidian, [`vault=${vault}`, "plugin:reload", `id=${pluginId}`], { encoding: "utf8" });
+			const reload = spawnSync(obsidian, [`vault=${vault}`, "plugin:reload", `id=${pluginId}`], { encoding: "utf8" });
 			print(`restored ${backup} → ${pluginDir}`);
+			if (reload.status !== 0) {
+				process.stderr.write(`deploy: restore copied the backup but plugin:reload failed (exit ${reload.status}); the running plugin still holds the previous build.\n`);
+				process.exitCode = 1;
+			}
 			break;
 		}
 
@@ -1372,11 +1376,27 @@ switch (command) {
 			print(`  ${file} → ${path.join(pluginDir, file)}`);
 		}
 		const enabled = spawnSync(obsidian, [`vault=${vault}`, "plugins:enabled", "filter=community", "versions"], { encoding: "utf8" });
-		if (!new RegExp(`^${pluginId}\\t`, "m").test(enabled.stdout ?? "")) {
-			spawnSync(obsidian, [`vault=${vault}`, "plugin:enable", `id=${pluginId}`, "filter=community"], { encoding: "utf8" });
+		if (!new RegExp(`^${pluginId}\	`, "m").test(enabled.stdout ?? "")) {
+			const enable = spawnSync(obsidian, [`vault=${vault}`, "plugin:enable", `id=${pluginId}`, "filter=community"], { encoding: "utf8" });
+			if (enable.status !== 0) {
+				process.stderr.write(
+					`deploy: could not enable ${pluginId} (exit ${enable.status}). The files are already in ${pluginDir}; nothing was rolled back.\n${(enable.stderr ?? "").trim()}\n`,
+				);
+				process.exitCode = 1;
+			}
 		}
 		const reload = spawnSync(obsidian, [`vault=${vault}`, "plugin:reload", `id=${pluginId}`], { encoding: "utf8" });
-		print((reload.stdout ?? "").trim() || "reloaded");
+		if (reload.status !== 0) {
+			// A failed reload is the one failure a developer would otherwise
+			// miss: the copy succeeded, so the next test run exercises the old
+			// bundle in memory and reports on code that is no longer on disk.
+			process.stderr.write(
+				`deploy: plugin:reload failed (exit ${reload.status}). The files are already in ${pluginDir}; nothing was rolled back, and the running plugin still holds the previous build.\n${(reload.stderr ?? "").trim()}\n`,
+			);
+			process.exitCode = 1;
+		} else {
+			print((reload.stdout ?? "").trim() || "reloaded");
+		}
 		const errors = spawnSync(obsidian, [`vault=${vault}`, "dev:errors"], { encoding: "utf8" });
 		print((errors.stdout ?? "").trim());
 		break;
