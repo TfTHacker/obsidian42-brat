@@ -41,6 +41,16 @@ export function isSafeVaultFolderName(name: string): boolean {
 	return true;
 }
 
+/**
+ * Validates the name of a file that is written to the vault. Less strict than
+ * isSafeVaultFolderName, as file names like "Theme - D&D.css" are common. No path
+ * separators, and nothing that is not allowed in file names on some systems.
+ */
+export function isSafeVaultFileName(name: string): boolean {
+	if (!name || name.length > 100 || name.startsWith(".")) return false;
+	return !/[\\/:*?"<>|\p{Cc}]/u.test(name);
+}
+
 export function createGitHubResourceLink(
 	githubResource: string,
 	optionalText?: string,

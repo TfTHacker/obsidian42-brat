@@ -22,6 +22,10 @@ export const de = {
 				name: "Beta-Themes beim Start automatisch aktualisieren",
 				desc: "Wenn aktiviert, prüft BRAT bei jedem Start von Obsidian alle Beta-Themes auf Updates.",
 			},
+			autoUpdateSnippetsAtStartup: {
+				name: "CSS-Snippets beim Start automatisch aktualisieren",
+				desc: "Wenn aktiviert, prüft BRAT bei jedem Start von Obsidian alle CSS-Snippets in der Liste unten auf Updates.",
+			},
 			preferStableThemeCss: {
 				name: "Stabile Theme-Dateien bevorzugen",
 				desc: "Wenn aktiviert, verwendet BRAT beim Installieren und Aktualisieren von Themes zuerst theme.css. Falls diese Datei fehlt, wird theme-beta.css verwendet.",
@@ -126,6 +130,14 @@ export const de = {
 			changePause: "Updates pausiert: ändern",
 			isPaused: "Updates sind pausiert",
 			paused: " (Updates pausiert)",
+		},
+		snippetList: {
+			heading: "CSS-Snippet-Liste",
+			add: "CSS-Snippet hinzufügen",
+			filterPlaceholder: "Snippets filtern",
+			emptyState: "Noch keine CSS-Snippets hinzugefügt.",
+			remove: "Dieses Snippet aus BRAT entfernen",
+			confirmRemoval: "Zum Bestätigen erneut klicken",
 		},
 		copyIdentifier: {
 			copied: (identifier: string): string => `Kopiert: ${identifier}`,
@@ -244,6 +256,32 @@ export const de = {
 		updated: (themeName: string, repository: string): string => `Theme ${themeName} wurde aus ${repository} aktualisiert.`,
 		removed: (repository: string): string =>
 			`${repository} wurde aus der BRAT-Theme-Liste entfernt und wird nicht mehr aktualisiert. Die Theme-Dateien sind jedoch weiterhin im Vault vorhanden. Um sie zu entfernen, öffne Einstellungen > Erscheinungsbild und entferne das Theme dort.`,
+	},
+	addSnippetModal: {
+		title: "CSS-Snippet hinzufügen",
+		address: "GitHub-Link",
+		addressDesc: "Link zu einer .css-Datei. Oder gib ein Repository ein, um eine seiner .css-Dateien auszuwählen.",
+	},
+	snippetMessages: {
+		invalidAddress: "Das ist kein Link zu einem GitHub-Repository oder einer .css-Datei.",
+		unsafeName: (label: string): string => `${label}: Der Dateiname ist zu lang oder enthält nicht erlaubte Zeichen.`,
+		alreadyInList: "Dieses Snippet ist bereits in der Liste.",
+		sameFileName: (fileName: string, other: string): string =>
+			`BRAT verwaltet bereits ein Snippet namens ${fileName}: ${other}. Entferne es zuerst aus der Liste.`,
+		notFound: (label: string): string => `${label} konnte nicht heruntergeladen werden.`,
+		noCssFiles: (repository: string): string => `${repository} enthält keine .css-Dateien.`,
+		overwriteTitle: "Snippet überschreiben?",
+		overwrite: (fileName: string, label: string): string =>
+			`Dein Vault enthält bereits ein anderes Snippet namens ${fileName}. Möchtest du es durch ${label} ersetzen? Deine Version geht dabei verloren.`,
+		overwriteButton: "Überschreiben",
+		installed: (label: string): string => `${label} wurde installiert und aktiviert.`,
+		updated: (label: string): string => `${label} wurde aktualisiert.`,
+		editedLocally: (label: string): string =>
+			`Für ${label} gibt es ein Update. Da du die Datei in deinem Vault geändert hast, wurde sie nicht aktualisiert. Um das Update zu erhalten, entferne das Snippet aus der BRAT-Liste und füge es erneut hinzu.`,
+		checking: "CSS-Snippets werden auf Updates geprüft",
+		checked: "Alle CSS-Snippets wurden geprüft.",
+		removed: (label: string): string =>
+			`${label} wurde aus der BRAT-Liste entfernt und wird nicht mehr aktualisiert. Die Datei ist weiterhin in deinem Vault. Zum Deaktivieren öffne Einstellungen > Erscheinungsbild.`,
 	},
 	versionSuggestModal: {
 		title: "Version auswählen",

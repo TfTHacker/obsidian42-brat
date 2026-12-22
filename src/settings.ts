@@ -1,6 +1,15 @@
 import { checksumForString } from "./features/githubUtils";
 import type BratPlugin from "./main";
 
+export interface SnippetInformation {
+	repo: string;
+	path: string; // path of the CSS file in the repository
+	branch?: string; // not set: the default branch
+	// The versions installed so far, newest first, to notice changes made in the vault. Sync can bring
+	// this list and the file at different times, so a file can be a version behind
+	checksums: string[];
+}
+
 export interface ThemeInforamtion {
 	repo: string;
 	// checksum of theme file (either theme.css or theme-beta.css)
@@ -48,8 +57,10 @@ export interface Settings {
 	pluginSubListFrozenVersion: PluginVersion[];
 	themesList: ThemeInforamtion[];
 	pausedUpdates: UpdatePause[];
+	snippetsList: SnippetInformation[];
 	updateAtStartup: boolean;
 	updateThemesAtStartup: boolean;
+	updateSnippetsAtStartup: boolean;
 	preferStableThemeCss: boolean;
 	enableAfterInstall: boolean;
 	loggingEnabled: boolean;
@@ -72,8 +83,10 @@ export const DEFAULT_SETTINGS: Settings = {
 	pluginSubListFrozenVersion: [],
 	themesList: [],
 	pausedUpdates: [],
+	snippetsList: [],
 	updateAtStartup: true,
 	updateThemesAtStartup: true,
+	updateSnippetsAtStartup: true,
 	preferStableThemeCss: false,
 	enableAfterInstall: true,
 	loggingEnabled: false,

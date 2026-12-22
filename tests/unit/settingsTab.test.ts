@@ -14,6 +14,7 @@ import {
 import type BratPlugin from "../../src/main";
 import { DEFAULT_SETTINGS, type Settings } from "../../src/settings";
 import AddNewPluginModal from "../../src/ui/AddNewPluginModal";
+import AddNewSnippet from "../../src/ui/AddNewSnippet";
 import AddNewTheme from "../../src/ui/AddNewTheme";
 import { BratSettingsTab } from "../../src/ui/SettingsTab";
 
@@ -58,12 +59,14 @@ Object.assign(dom.window.HTMLElement.prototype, {
 
 const PLUGINS_PAGE = "Beta plugin list";
 const THEMES_PAGE = "Beta themes list";
-const PAGE_NAMES = [PLUGINS_PAGE, THEMES_PAGE, "General", "Monitoring", "GitHub Personal Access Token"];
+const SNIPPETS_PAGE = "CSS snippet list";
+const PAGE_NAMES = [PLUGINS_PAGE, THEMES_PAGE, SNIPPETS_PAGE, "General", "Monitoring", "GitHub Personal Access Token"];
 
 const GENERAL_SETTING_KEYS = [
 	"enableAfterInstall",
 	"updateAtStartup",
 	"updateThemesAtStartup",
+	"updateSnippetsAtStartup",
 	"preferStableThemeCss",
 	"selectLatestPluginVersionByDefault",
 	"stableReleasesOnly",
@@ -204,14 +207,15 @@ test("declarative general settings keep every general toggle including stable-th
 	assert.deepEqual(keys, GENERAL_SETTING_KEYS);
 });
 
-test("plugin and theme list searches remain available below the former API gate", () => {
+test("plugin, theme and snippet list searches remain available below the former API gate", () => {
 	__setApiVersion("1.12.0");
 	const plugin = makePlugin();
 	plugin.settings.pluginList = ["owner/example"];
 	plugin.settings.themesList = [{ repo: "owner/theme", lastUpdate: "checksum" }];
+	plugin.settings.snippetsList = [{ repo: "owner/snippets", path: "css/a.css", checksums: [] }];
 	const definitions = definitionsFor(plugin);
 
-	for (const list of [listOn(definitions, PLUGINS_PAGE), listOn(definitions, THEMES_PAGE)]) {
+	for (const list of [listOn(definitions, PLUGINS_PAGE), listOn(definitions, THEMES_PAGE), listOn(definitions, SNIPPETS_PAGE)]) {
 		assert.ok(list.search, "every settings list must expose search on the new baseline");
 		assert.equal(list.search.match({ name: "Owner/Example" }, " example "), true);
 		assert.equal(list.search.match({ name: "Owner/Example" }, "missing"), false);
@@ -249,6 +253,17 @@ test("theme removal uses destructive styling", () => {
 	assert.ok(removeButton, "theme must have a removal button");
 	assert.equal(removeButton.destructiveCalls, 1);
 	assert.equal(removeButton.warningCalls, 0);
+});
+
+test("snippet list shows each tracked snippet with a removal button", () => {
+	const plugin = makePlugin();
+	plugin.settings.snippetsList = [{ repo: "owner/snippets", path: "css/a.css", checksums: [] }];
+	const snippetItem = listOn(definitionsFor(plugin), SNIPPETS_PAGE).items?.find((item) => item.name === "owner/snippets/css/a.css");
+	assert.ok(snippetItem?.render, "tracked snippet must have a declarative renderer");
+
+	const setting = new FakeSetting();
+	snippetItem.render(setting as unknown as Setting, {} as SettingGroup);
+	assert.deepEqual(setting.buttons.map((button) => button.icon), ["cross"]);
 });
 
 test("legacy display exposes the same general toggles as declarative settings", async () => {
@@ -289,21 +304,22 @@ test("every setting is a searchable item on exactly one page", () => {
 		items.flatMap((item) => (item.items ? searchableNames(item.items) : item.searchable === false ? [] : [item.name ?? ""]));
 
 	const countPerPage = PAGE_NAMES.map((name) => searchableNames(pageNamed(definitions, name).items).length);
-	assert.deepEqual(countPerPage, [1, 1, GENERAL_SETTING_KEYS.length + 1, 6, 1]);
+	assert.deepEqual(countPerPage, [1, 1, 0, GENERAL_SETTING_KEYS.length + 1, 6, 1]);
 	const names = searchableNames(definitions);
 	assert.ok(names.every((name) => name !== ""), "an unnamed item cannot be found by search");
 	assert.equal(new Set(names).size, names.length);
 });
 
-test("plugin and theme page entries show how many are tracked, without rebuilding the definitions", () => {
+test("plugin, theme and snippet page entries show how many are tracked, without rebuilding the definitions", () => {
 	const plugin = makePlugin();
 	const definitions = definitionsFor(plugin);
-	const counts = () => [PLUGINS_PAGE, THEMES_PAGE].map((name) => valueOf(pageNamed(definitions, name).displayValue));
+	const counts = () => [PLUGINS_PAGE, THEMES_PAGE, SNIPPETS_PAGE].map((name) => valueOf(pageNamed(definitions, name).displayValue));
 
-	assert.deepEqual(counts(), ["0", "0"]);
+	assert.deepEqual(counts(), ["0", "0", "0"]);
 	plugin.settings.pluginList = ["owner/one", "owner/two"];
 	plugin.settings.themesList = [{ repo: "owner/theme", lastUpdate: "checksum" }];
-	assert.deepEqual(counts(), ["2", "1"]);
+	plugin.settings.snippetsList = [{ repo: "owner/snippets", path: "css/a.css", checksums: [] }];
+	assert.deepEqual(counts(), ["2", "1", "1"]);
 });
 
 test("plugin page entry warns only while a tracked plugin's token secret is missing", () => {
@@ -331,11 +347,13 @@ test("each list starts with a labelled add button instead of the list's plus ico
 	const plugin = makePlugin();
 	const opened: string[] = [];
 	plugin.betaPlugins.displayAddNewPluginModal = () => void opened.push("plugin");
-	const originalOpen = AddNewTheme.prototype.open;
+	const originalThemeOpen = AddNewTheme.prototype.open;
+	const originalSnippetOpen = AddNewSnippet.prototype.open;
 	AddNewTheme.prototype.open = () => void opened.push("theme");
+	AddNewSnippet.prototype.open = () => void opened.push("snippet");
 	try {
 		const definitions = definitionsFor(plugin);
-		for (const [pageName, label] of [[PLUGINS_PAGE, "Add beta plugin"], [THEMES_PAGE, "Add beta theme"]]) {
+		for (const [pageName, label] of [[PLUGINS_PAGE, "Add beta plugin"], [THEMES_PAGE, "Add beta theme"], [SNIPPETS_PAGE, "Add CSS snippet"]]) {
 			const list = listOn(definitions, pageName);
 			assert.equal(list.addItem, undefined, "the add action must not be offered twice");
 			assert.equal(list.items?.[0].searchable, false, "filtering must not hide the add button");
@@ -344,9 +362,10 @@ test("each list starts with a labelled add button instead of the list's plus ico
 			row.buttons[0].click();
 		}
 	} finally {
-		AddNewTheme.prototype.open = originalOpen;
+		AddNewTheme.prototype.open = originalThemeOpen;
+		AddNewSnippet.prototype.open = originalSnippetOpen;
 	}
-	assert.deepEqual(opened, ["plugin", "theme"]);
+	assert.deepEqual(opened, ["plugin", "theme", "snippet"]);
 });
 
 test("an empty list says so and has no filter", () => {
@@ -354,8 +373,10 @@ test("an empty list says so and has no filter", () => {
 	const emptyLists = definitionsFor(plugin);
 	assert.equal(renderAddRow(listOn(emptyLists, PLUGINS_PAGE)).desc, "No beta plugins added yet.");
 	assert.equal(renderAddRow(listOn(emptyLists, THEMES_PAGE)).desc, "No beta themes added yet.");
+	assert.equal(renderAddRow(listOn(emptyLists, SNIPPETS_PAGE)).desc, "No CSS snippets added yet.");
 	assert.equal(listOn(emptyLists, PLUGINS_PAGE).search, undefined);
 	assert.equal(listOn(emptyLists, THEMES_PAGE).search, undefined);
+	assert.equal(listOn(emptyLists, SNIPPETS_PAGE).search, undefined);
 
 	plugin.settings.pluginList = ["owner/example"];
 	const row = renderAddRow(listOn(definitionsFor(plugin), PLUGINS_PAGE));

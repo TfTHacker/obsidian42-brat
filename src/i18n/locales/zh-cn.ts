@@ -22,6 +22,10 @@ export const zhCn = {
 				name: "启动时自动更新 Beta 主题",
 				desc: "开启后，每次 Obsidian 启动时都会检查并安装 Beta 主题更新。",
 			},
+			autoUpdateSnippetsAtStartup: {
+				name: "启动时自动更新 CSS 代码片段",
+				desc: "开启后，每次 Obsidian 启动时都会检查并更新下方列表中的所有 CSS 代码片段。",
+			},
 			preferStableThemeCss: {
 				name: "优先使用稳定版主题文件",
 				desc: "开启后，BRAT 在安装和更新主题时会优先使用 theme.css；如果不存在，则使用 theme-beta.css。",
@@ -121,6 +125,14 @@ export const zhCn = {
 			changePause: "更新已暂停：更改",
 			isPaused: "更新已暂停",
 			paused: "（更新已暂停）",
+		},
+		snippetList: {
+			heading: "CSS 代码片段列表",
+			add: "添加 CSS 代码片段",
+			filterPlaceholder: "筛选代码片段",
+			emptyState: "尚未添加 CSS 代码片段。",
+			remove: "从 BRAT 中移除此代码片段",
+			confirmRemoval: "再次点击确认移除",
 		},
 		copyIdentifier: {
 			copied: (identifier: string): string => `已复制：${identifier}`,
@@ -233,6 +245,31 @@ export const zhCn = {
 		updated: (themeName: string, repository: string): string => `已从 ${repository} 更新主题 ${themeName}。`,
 		removed: (repository: string): string =>
 			`已将 ${repository} 从 BRAT 主题列表中移除，之后不会再检查更新。不过主题文件仍然保留在库中。如需删除，请前往“设置 > 外观”中移除该主题。`,
+	},
+	addSnippetModal: {
+		title: "添加 CSS 代码片段",
+		address: "GitHub 链接",
+		addressDesc: ".css 文件的链接。也可以输入仓库，然后从其 .css 文件中选择。",
+	},
+	snippetMessages: {
+		invalidAddress: "这不是 GitHub 仓库或 .css 文件的链接。",
+		unsafeName: (label: string): string => `${label}：文件名过长或包含不允许的字符。`,
+		alreadyInList: "这个代码片段已经在列表中。",
+		sameFileName: (fileName: string, other: string): string => `BRAT 已在管理名为 ${fileName} 的代码片段：${other}。请先将其从列表中移除。`,
+		notFound: (label: string): string => `无法下载 ${label}。`,
+		noCssFiles: (repository: string): string => `${repository} 中没有 .css 文件。`,
+		overwriteTitle: "覆盖代码片段？",
+		overwrite: (fileName: string, label: string): string =>
+			`库中已有另一个名为 ${fileName} 的代码片段。是否用 ${label} 替换它？你的版本将会丢失。`,
+		overwriteButton: "覆盖",
+		installed: (label: string): string => `已安装并启用 ${label}。`,
+		updated: (label: string): string => `已更新 ${label}。`,
+		editedLocally: (label: string): string =>
+			`${label} 有更新，但你修改过库中的文件，因此没有更新。如需获取更新，请从 BRAT 列表中移除该代码片段，然后重新添加。`,
+		checking: "正在检查 CSS 代码片段更新",
+		checked: "已检查所有 CSS 代码片段。",
+		removed: (label: string): string =>
+			`已将 ${label} 从 BRAT 列表中移除，之后不会再更新。文件仍保留在库中。如需停用，请前往“设置 > 外观”。`,
 	},
 	versionSuggestModal: {
 		title: "选择版本",

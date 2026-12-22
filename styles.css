@@ -208,3 +208,11 @@
   margin-inline-start: 0.4em;
   color: var(--text-faint);
 }
+
+/* Long links need the full width */
+.brat-modal .brat-snippet-address {
+  display: block;
+}
+.brat-modal .brat-snippet-address .setting-item-control {
+  margin-top: var(--size-4-2);
+}

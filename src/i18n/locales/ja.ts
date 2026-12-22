@@ -22,6 +22,10 @@ export const ja = {
 				name: "起動時に Beta テーマを自動更新",
 				desc: "有効にすると、Obsidian の起動時にすべての Beta テーマの更新を確認します。",
 			},
+			autoUpdateSnippetsAtStartup: {
+				name: "起動時に CSS スニペットを自動更新",
+				desc: "有効にすると、Obsidian の起動時に下の一覧にあるすべての CSS スニペットの更新を確認します。",
+			},
 			preferStableThemeCss: {
 				name: "安定版のテーマファイルを優先",
 				desc: "有効にすると、BRAT はテーマのインストールと更新で theme.css を優先します。theme.css がない場合は theme-beta.css を使用します。",
@@ -124,6 +128,14 @@ export const ja = {
 			changePause: "更新は一時停止中：変更",
 			isPaused: "更新は一時停止中です",
 			paused: "（更新停止中）",
+		},
+		snippetList: {
+			heading: "CSS スニペット一覧",
+			add: "CSS スニペットを追加",
+			filterPlaceholder: "スニペットを絞り込み",
+			emptyState: "CSS スニペットはまだ追加されていません。",
+			remove: "このスニペットを BRAT から削除",
+			confirmRemoval: "もう一度クリックして削除を確認",
 		},
 		copyIdentifier: {
 			copied: (identifier: string): string => `コピーしました：${identifier}`,
@@ -239,6 +251,32 @@ export const ja = {
 		updated: (themeName: string, repository: string): string => `${repository} からテーマ ${themeName} を更新しました。`,
 		removed: (repository: string): string =>
 			`${repository} を BRAT のテーマ一覧から削除したため、今後は更新されません。ただし、テーマファイル自体は Vault に残ります。削除するには、設定 > 外観 からテーマを削除してください。`,
+	},
+	addSnippetModal: {
+		title: "CSS スニペットを追加",
+		address: "GitHub のリンク",
+		addressDesc: ".css ファイルへのリンク。リポジトリを入力すると、その .css ファイルから選択できます。",
+	},
+	snippetMessages: {
+		invalidAddress: "GitHub リポジトリまたは .css ファイルへのリンクではありません。",
+		unsafeName: (label: string): string => `${label}: ファイル名が長すぎるか、使用できない文字が含まれています。`,
+		alreadyInList: "このスニペットはすでに一覧にあります。",
+		sameFileName: (fileName: string, other: string): string =>
+			`BRAT はすでに ${fileName} という名前のスニペットを管理しています：${other}。先に一覧から削除してください。`,
+		notFound: (label: string): string => `${label} をダウンロードできませんでした。`,
+		noCssFiles: (repository: string): string => `${repository} には .css ファイルがありません。`,
+		overwriteTitle: "スニペットを上書きしますか？",
+		overwrite: (fileName: string, label: string): string =>
+			`Vault には ${fileName} という名前の別のスニペットがすでにあります。${label} に置き換えますか？現在の内容は失われます。`,
+		overwriteButton: "上書き",
+		installed: (label: string): string => `${label} をインストールして有効にしました。`,
+		updated: (label: string): string => `${label} を更新しました。`,
+		editedLocally: (label: string): string =>
+			`${label} には更新がありますが、Vault 内のファイルが変更されているため更新しませんでした。更新するには、BRAT の一覧からスニペットを削除して、もう一度追加してください。`,
+		checking: "CSS スニペットの更新を確認しています",
+		checked: "すべての CSS スニペットを確認しました。",
+		removed: (label: string): string =>
+			`${label} を BRAT の一覧から削除したため、今後は更新されません。ファイルは Vault に残ります。無効にするには、設定 > 外観 を開いてください。`,
 	},
 	versionSuggestModal: {
 		title: "バージョンを選択",
