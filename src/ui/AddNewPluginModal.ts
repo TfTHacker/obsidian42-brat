@@ -11,6 +11,7 @@ import { existBetaPluginInList, updatePluginTokenName } from "../settings";
 import { toastMessage } from "../utils/notifications";
 import { isNonBratPluginIdCollision } from "../utils/utils";
 import { promotionalLinks } from "./Promotional";
+import { showBratSettings } from "./showBratSettings";
 import { VersionSuggestModal } from "./VersionSuggestModal";
 
 /**
@@ -616,8 +617,7 @@ export default class AddNewPluginModal extends Modal {
 
 	onClose(): void {
 		if (this.openSettingsTabAfterwards) {
-			this.plugin.app.setting.open();
-			this.plugin.app.setting.openTabById(this.plugin.APP_ID);
+			showBratSettings(this.plugin);
 		}
 	}
 
