@@ -93,6 +93,9 @@ export const de = {
 			addBetaPlugin: "Beta-Plugin hinzufügen",
 			trackedVersion: (version: string, frozen: boolean): string =>
 				` Verfolgte Version: ${version === "latest" ? "neueste Version" : version} ${frozen ? "(fixiert)" : ""}`,
+			installedVersion: (version: string): string => `Installiert: ${version}`,
+			installedMissing: "Installiert: nicht gefunden",
+			installedUnknown: "Installiert: unbekannt",
 			incompatible: " (inkompatibel)",
 			secretMissing: (secretName: string): string => ` Secret nicht definiert oder leer: ${secretName}`,
 			secretMissingTitle:

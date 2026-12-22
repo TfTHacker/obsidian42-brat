@@ -90,6 +90,9 @@ export const zhCn = {
 			addBetaPlugin: "添加 Beta 插件",
 			trackedVersion: (version: string, frozen: boolean): string =>
 				`跟踪版本：${version === "latest" ? "最新版本" : version}${frozen ? "（固定）" : ""}`,
+			installedVersion: (version: string): string => `已安装：${version}`,
+			installedMissing: "已安装：未找到",
+			installedUnknown: "已安装：未知",
 			incompatible: "（不兼容）",
 			secretMissing: (secretName: string): string => `密钥未定义或为空：${secretName}`,
 			secretMissingTitle: "已配置密钥名称，但密钥不存在或为空。请添加密钥，或更新该插件配置。",

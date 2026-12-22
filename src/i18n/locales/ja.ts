@@ -91,6 +91,9 @@ export const ja = {
 			addBetaPlugin: "Beta プラグインを追加",
 			trackedVersion: (version: string, frozen: boolean): string =>
 				` 追跡中のバージョン：${version === "latest" ? "最新バージョン" : version}${frozen ? "（固定）" : ""}`,
+			installedVersion: (version: string): string => `インストール済み：${version}`,
+			installedMissing: "インストール済み：見つかりません",
+			installedUnknown: "インストール済み：不明",
 			incompatible: "（互換性なし）",
 			secretMissing: (secretName: string): string => ` シークレットが未定義または空です：${secretName}`,
 			secretMissingTitle:
