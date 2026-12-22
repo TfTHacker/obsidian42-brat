@@ -201,3 +201,10 @@
 .brat-promotional-links-coffee {
   padding-left: 10px;
 }
+
+/* Plugins tracked by BRAT in the sidebar of Obsidian's settings */
+.brat-tracked-plugin .vertical-tab-nav-item-title::after {
+  content: "β";
+  margin-inline-start: 0.4em;
+  color: var(--text-faint);
+}

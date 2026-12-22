@@ -133,6 +133,7 @@ Use this list to manage repositories you added through the command **"add a beta
 - If you switch to stable releases while a newer beta is installed, BRAT keeps the beta until a newer stable release is available.
 - Click the **pause** button next to a plugin to stop its updates for a while, for example when a new version is broken. While it is paused you can still allow single things: the check at startup, the update-all command, updating by hand (allowed by default) and notices.
 - Click the red **X** button next to a plugin to remove it from BRAT tracking.
+- In the sidebar of Obsidian's settings, a small β marks the plugins BRAT tracks. Plugins added with an older BRAT version get the mark at their next update check, or when you install a version again if they are pinned to one.
 - BRAT remembers the plugin id each repository installs. If a later release uses another id, BRAT does not update the plugin and tells you. To install it anyway, use the **edit** button and confirm the new id.
 
 ### Beta theme list

@@ -10,6 +10,7 @@ import AddNewTheme from "./ui/AddNewTheme";
 import { addIcons } from "./ui/icons";
 import PluginCommands from "./ui/PluginCommands";
 import { BratSettingsTab } from "./ui/SettingsTab";
+import TrackedPluginMarks from "./ui/trackedPluginMarks";
 import BratAPI from "./utils/BratAPI";
 import { logger } from "./utils/logging";
 import { toastMessage } from "./utils/notifications";
@@ -22,6 +23,7 @@ export default class BratPlugin extends Plugin {
 	betaPlugins = new BetaPlugins(this);
 	commands: PluginCommands = new PluginCommands(this);
 	bratApi: BratAPI = new BratAPI(this);
+	private readonly trackedPluginMarks = new TrackedPluginMarks(this);
 
 	onload() {
 		console.debug(`loading ${this.APP_NAME}`);
@@ -48,6 +50,7 @@ export default class BratPlugin extends Plugin {
 
 				this.addSettingTab(this.settingsTab);
 				this.app.workspace.onLayoutReady(() => {
+					this.trackedPluginMarks.start();
 					this.registerObsidianProtocolHandler("brat", this.obsidianProtocolHandler);
 
 					this.betaPlugins.checkIncompatiblePlugins();
@@ -89,6 +92,7 @@ export default class BratPlugin extends Plugin {
 		console.debug(`unloading ${this.APP_NAME}`);
 		// Remove the global API handle so it does not dangle after unload.
 		delete window.bratAPI;
+		this.trackedPluginMarks.stop();
 	}
 
 	async loadSettings(): Promise<void> {
@@ -98,12 +102,14 @@ export default class BratPlugin extends Plugin {
 
 	async saveSettings(): Promise<void> {
 		await this.saveData(this.settings);
+		this.trackedPluginMarks.refresh();
 	}
 
 	// Reload settings when data.json changes outside Obsidian (Sync, git, hand edit),
 	// so the next save does not overwrite the external change
 	async onExternalSettingsChange(): Promise<void> {
 		await this.loadSettings();
+		this.trackedPluginMarks.refresh();
 	}
 
 	obsidianProtocolHandler = (params: ObsidianProtocolData) => {
