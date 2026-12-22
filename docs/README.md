@@ -14,7 +14,7 @@ Rules:
 - Preserve stable SC and KT identifiers across all three files.
 - Link each file to its siblings; give deferred scope its own linked record or issue with a backlink.
 - Keep the spec stable and small. Put execution detail and evidence in the plan and verification record.
-- Small unambiguous changes (typo fixes, documentation-only edits) need no record. Any behaviour change needs an acceptance criterion and a test.
+- Small, unambiguous changes (typo fixes, documentation-only edits) need no record. Any behaviour change needs an acceptance criterion and a test.
 
 Cold-start check: a reader with no access to the conversation must answer what
 was requested, what was approved, which tests prove each criterion, who

@@ -346,52 +346,46 @@ For a non-trivial feature, behaviour change, or bug fix, load the
 workflow. Do not write production implementation code until the human approves
 both gates.
 
-1. **Gate 1 — specification.** Inspect the repository before assuming anything:
-   instructions, manifests, existing specs, layout, test configuration, and
-   commands. If one request bundles independently testable capabilities,
-   present a capability map with stable kebab-case module ids, acyclic
-   dependencies, and a build order, and wait for approval before writing module
-   specs. Write the versioned spec with objective, assumptions, design
-   decision, current and new behaviour, numbered success criteria (SC1, SC2,
-   ...), commands, project structure and expected files, code style, TDD and
-   testing strategy, boundaries, out-of-scope items, open questions, and shared
-   context. Use a delta spec for a change to a shipped spec; park scope growth
-   in out-of-scope. Save the spec under `docs/specs/` and record the Gate 1
-   proposal and human verdict with date and source. Present a short summary
-   and open questions and stop: “Approve this spec, or what should change?”
-   Do not plan, write tests, or implement before approval, and do not treat
-   silence as approval.
+1. **Gate 1 — specification.** Inspect the repository first: instructions,
+   manifests, existing specs, layout, test configuration, and commands. If one
+   request bundles independently testable capabilities, present a capability
+   map with stable kebab-case module ids, acyclic dependencies, and a build
+   order, then wait for approval before writing module specs. Write the
+   versioned spec with objective, assumptions, design decision, current and new
+   behaviour, numbered success criteria (SC1, SC2, ...), commands, project
+   structure and expected files, code style, TDD and testing strategy,
+   boundaries, out-of-scope items, open questions, and shared context. For a
+   change to a shipped spec, write a delta spec and park scope growth in
+   out-of-scope. Save the spec in `docs/specs/` and record the Gate 1 proposal
+   and human verdict with date and source. Present a short summary and open
+   questions, then stop: “Approve this spec, or what should change?” Do not
+   plan, write tests, or implement before approval. Silence is not approval.
 
 2. **Gate 2 — key-test mapping.** After Gate 1 approval, write the
    implementation plan: components, dependencies, order, risks, verification
    checkpoints, and focused tasks with acceptance criteria, a verification
    step, and expected files. Derive a key test (KT) for every success
-   criterion and present the mapping line by line: SC → KT, observable
-   behaviour, test level, expected file and command, expected RED result.
-   Cover positive behaviour, boundaries, invalid input, failure cleanup,
-   regressions, and named non-goals. Save the mapping in the plan under
-   `docs/plans/`, then stop and ask: “Do these key tests faithfully cover
-   SC1…SCn? Approve or request changes.” Record the Gate 2 proposal and
-   verdict. No production implementation begins before this approval.
+   criterion. Present the mapping line by line: SC → KT, observable behaviour,
+   test level, expected file and command, expected RED result. Cover positive
+   behaviour, boundaries, invalid input, failure cleanup, regressions, and
+   named non-goals. Save the mapping in the plan under `docs/plans/`, then
+   stop and ask: “Do these key tests faithfully cover SC1…SCn? Approve or
+   request changes.” Record the Gate 2 proposal and verdict. No production
+   implementation begins before this approval.
 
 After both gates, follow the test-driven cycle at the layer that observes the
-behaviour. Keep the failing-test review at RED: present the failing test, the
-observed failure, and the criterion it covers, then wait for explicit human
-confirmation before implementing. Write the minimum code that turns it green,
-refactor under a green suite, and append the verification record under
-`docs/verification/`: commands and actual output, criterion-by-criterion
-results, changed files, and remaining limitations.
+behaviour. Stop at RED: show the failing test, the observed failure, and the
+criterion it covers, then wait for explicit human confirmation before
+implementing. Write the minimum code that turns it green, refactor under a
+green suite, and record the verification under `docs/verification/`: commands
+and actual output, criterion-by-criterion results, changed files, and remaining
+limitations.
 
-Small, unambiguous changes such as a typo fix or a documentation-only edit do
-not need the full ceremony. Pure refactors, docs, and config need the existing
-suite green rather than a new test. Any behaviour change still needs an
-acceptance criterion and a test. A prototype may skip the full gate sequence
-only with human agreement, and it is not done or mergeable without a criterion
-and a test.
-
-This section narrows the harness-managed Testing section below: its prototype
-exemption applies only under the rule just stated, and its failing-test review
-is an additional stop after Gate 2.
+Small, unambiguous changes such as a typo fix or a documentation-only edit skip
+the full ceremony. Pure refactors, docs, and config need the existing suite
+green rather than a new test. Any behaviour change still needs an acceptance
+criterion and a test. A prototype may skip the full gate sequence only with
+human agreement, and it cannot merge without a criterion and a test.
 
 ## Work records
 
@@ -416,7 +410,7 @@ result traces to a requirement. Give deferred scope its own linked note or
 follow-up issue with a backlink. Keep the spec stable and small; put execution
 detail and evidence in the plan and verification record.
 
-<!-- odh:begin testing v4 -->
+<!-- odh:begin testing v6 -->
 ## Testing
 
 Two layers, no test framework. Unit tests run headless in Node; UI and
@@ -452,6 +446,10 @@ That vendors the harness into `.odh/` and adds the scripts above. Read
 - Test logic here: parsing, sorting, filtering, migrations, settings mutation,
   URL/release selection, error mapping, state transitions. Assert on observable
   behaviour, never on private helpers or mock internals.
+- When the plugin translates its UI, add unit tests for locale key parity and
+  for hard-coded UI text. Typecheck alone catches a missing key only in CI steps
+  that run it; these tests run under `npm run test:unit` on every pull request.
+  See `references/architecture.md#text-and-translation-guards` for the pattern.
 - Stub the network with `__registerRequestUrlHandler`. An unstubbed request
   throws on purpose — a test that silently hits the network is a test bug.
 
@@ -468,6 +466,30 @@ That vendors the harness into `.odh/` and adds the scripts above. Read
   run(ctx) }]`), never by editing the runner: the runner is a managed file.
 - UI checks do not run in CI. Keep them local and deterministic.
 
+### Specification and approval gates (mandatory)
+
+For a non-trivial feature, behaviour change, or bug fix, get human approval for
+both gates before writing production code or the first failing test. Load the
+`spec-driven-development` skill when available.
+
+1. **Gate 1 — specification.** Write a versioned spec with numbered success
+   criteria (SC1, SC2, ...), assumptions, boundaries, and an out-of-scope list.
+   Save it in the durable work record (`docs/specs/YYYY-MM-DD-<slug>.md` when the
+   repository uses files, or the parent issue when it uses a tracker) and record
+   the proposal and verdict there. Stop and ask: “Approve this spec, or what
+   should change?” Do not plan, write tests, or implement before approval.
+2. **Gate 2 — key-test mapping.** Derive a key test (KT) for every success
+   criterion. Present the mapping line by line: SC → KT, observable behaviour,
+   test level, expected file and command, expected RED result. Save it in the
+   plan (`docs/plans/YYYY-MM-DD-<slug>.md` or the child task). Stop and ask:
+   “Do these key tests faithfully cover SC1…SCn? Approve or request changes.”
+   No production code starts before approval.
+
+After both approvals, use the test-driven cycle below and record verification
+in `docs/verification/YYYY-MM-DD-<slug>.md` (or on the child task): commands,
+actual output, criterion-by-criterion results, changed files, and limitations.
+Preserve SC and KT identifiers across the record.
+
 ### Test-driven development (mandatory)
 
 1. **Write the test first**, at the layer that can observe the behaviour, named
@@ -475,18 +497,21 @@ That vendors the harness into `.odh/` and adds the scripts above. Read
 2. **Run it and watch it fail for the expected reason.** A new test that passes
    before the code exists proves nothing; fix or delete it. For a bug, the test
    must reproduce the bug.
-3. **Human review of the failing test is the gate** — against the spec:
-   acceptance criteria, edge cases, error paths, expected behaviour. Reviewing a
-   test is cheaper and sharper than reviewing a diff.
+3. **Stop at RED for human review** against the spec: acceptance criteria,
+   edge cases, error paths, expected behaviour. Reviewing a test is cheaper and
+   sharper than reviewing a diff. Wait for explicit confirmation before
+   implementing; silence is not approval.
 4. **Implement the minimum** that turns it green, then refactor under a green
    suite.
 5. **Done means the whole suite is green** (`npm run test:unit`), the build
    succeeds, and lint adds no new errors — not "my new test passes". Run
    `npm run test:e2e` when the change touches UI, settings, or load/unload.
 
-Exceptions: pure refactors, docs and config need the existing suite green rather
-than a new test. Prototypes may skip the cycle, but the feature is not done
-without a test.
+Small, unambiguous changes such as typo fixes and documentation-only edits skip
+the gates. Pure refactors, docs, and config need the existing suite green rather
+than a new test. Any behaviour change still needs an acceptance criterion and a
+test. A prototype may skip the full gate sequence only with human agreement, and
+it is not done or mergeable without a criterion and a test.
 
 ### Writing (mandatory)
 

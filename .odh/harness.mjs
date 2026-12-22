@@ -29,7 +29,7 @@ import { fileURLToPath } from "node:url";
 
 const SELF = fileURLToPath(import.meta.url);
 
-const HARNESS_VERSION = "1.7.0";
+const HARNESS_VERSION = "1.7.2";
 const SELF_DIR = path.dirname(fileURLToPath(import.meta.url));
 // Resolution order matters: a vendored copy at `<repo>/.odh/harness.mjs` finds
 // its templates at `.odh/templates`; the skill copy finds them one level up.
@@ -129,6 +129,7 @@ const TEMPLATES = [
 	{ id: "pr-gate", src: "scripts/check-pr-tests.mjs", dest: "scripts/check-pr-tests.mjs", mode: "managed", required: false },
 	{ id: "ci-workflow", src: ".github/workflows/pr-tests.yml", dest: ".github/workflows/pr-tests.yml", mode: "ci", required: false },
 	{ id: "contributing", src: "CONTRIBUTING.md", dest: "CONTRIBUTING.md", mode: "missing", required: false },
+	{ id: "work-records", src: "docs/README.md", dest: "docs/README.md", mode: "missing", required: false },
 	{ id: "agents-block", src: "AGENTS-testing.block.md", dest: "AGENTS.md", mode: "block", required: true },
 	{ id: "e2e-checks-example", src: "tests/e2e/checks/example.mjs", dest: "tests/e2e/checks/example.mjs", mode: "missing", required: false, examplesOnly: true },
 ];

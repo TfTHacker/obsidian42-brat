@@ -10,7 +10,7 @@ Non-trivial features, behaviour changes, and bug fixes follow two approval gates
 After both approvals, follow test-driven development:
 
 1. Write the approved test first and run it. Confirm it fails for the expected reason.
-2. Have the failing test reviewed against the spec before implementing.
+2. Have a reviewer check the failing test against the spec before implementing.
 3. Implement the minimum that turns the new test and the full unit suite green, then refactor.
 4. Run `npm run test:unit`, `npm run typecheck`, `npm run build`, and `npm run lint` before opening the PR. UI changes should also be checked with `npm run test:e2e` against the Obsidian Sandbox vault.
 

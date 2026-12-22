@@ -1,4 +1,4 @@
-// @odh:template tests/e2e/run-obsidian-cli.mjs v3
+// @odh:template tests/e2e/run-obsidian-cli.mjs v4
 /**
  * E2E checks for the plugin against a LIVE Obsidian instance, driven through the
  * Obsidian CLI (`obsidian`). This is layer 2 of the harness: only behaviour that
@@ -131,7 +131,7 @@ function parseConsole(output) {
 		.split("\n")
 		.map((line) => line.trim())
 		.filter(Boolean)
-		.filter((line) => !/Received CLI command|^Cleared \d+ console messages/.test(line))
+		.filter((line) => !/Received CLI command|^Cleared \d+ console messages|^No console messages captured\.$/.test(line))
 		.map((line) => {
 			const match = line.match(/\[(ERROR|WARN|INFO|DEBUG|LOG)\]\s*(.*)$/i);
 			return match

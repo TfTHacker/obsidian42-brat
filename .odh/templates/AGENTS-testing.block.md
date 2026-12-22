@@ -1,4 +1,4 @@
-<!-- odh:begin testing v4 -->
+<!-- odh:begin testing v6 -->
 ## Testing
 
 Two layers, no test framework. Unit tests run headless in Node; UI and
@@ -34,6 +34,10 @@ That vendors the harness into `.odh/` and adds the scripts above. Read
 - Test logic here: parsing, sorting, filtering, migrations, settings mutation,
   URL/release selection, error mapping, state transitions. Assert on observable
   behaviour, never on private helpers or mock internals.
+- When the plugin translates its UI, add unit tests for locale key parity and
+  for hard-coded UI text. Typecheck alone catches a missing key only in CI steps
+  that run it; these tests run under `npm run test:unit` on every pull request.
+  See `references/architecture.md#text-and-translation-guards` for the pattern.
 - Stub the network with `__registerRequestUrlHandler`. An unstubbed request
   throws on purpose — a test that silently hits the network is a test bug.
 
@@ -50,6 +54,30 @@ That vendors the harness into `.odh/` and adds the scripts above. Read
   run(ctx) }]`), never by editing the runner: the runner is a managed file.
 - UI checks do not run in CI. Keep them local and deterministic.
 
+### Specification and approval gates (mandatory)
+
+For a non-trivial feature, behaviour change, or bug fix, get human approval for
+both gates before writing production code or the first failing test. Load the
+`spec-driven-development` skill when available.
+
+1. **Gate 1 — specification.** Write a versioned spec with numbered success
+   criteria (SC1, SC2, ...), assumptions, boundaries, and an out-of-scope list.
+   Save it in the durable work record (`docs/specs/YYYY-MM-DD-<slug>.md` when the
+   repository uses files, or the parent issue when it uses a tracker) and record
+   the proposal and verdict there. Stop and ask: “Approve this spec, or what
+   should change?” Do not plan, write tests, or implement before approval.
+2. **Gate 2 — key-test mapping.** Derive a key test (KT) for every success
+   criterion. Present the mapping line by line: SC → KT, observable behaviour,
+   test level, expected file and command, expected RED result. Save it in the
+   plan (`docs/plans/YYYY-MM-DD-<slug>.md` or the child task). Stop and ask:
+   “Do these key tests faithfully cover SC1…SCn? Approve or request changes.”
+   No production code starts before approval.
+
+After both approvals, use the test-driven cycle below and record verification
+in `docs/verification/YYYY-MM-DD-<slug>.md` (or on the child task): commands,
+actual output, criterion-by-criterion results, changed files, and limitations.
+Preserve SC and KT identifiers across the record.
+
 ### Test-driven development (mandatory)
 
 1. **Write the test first**, at the layer that can observe the behaviour, named
@@ -57,18 +85,21 @@ That vendors the harness into `.odh/` and adds the scripts above. Read
 2. **Run it and watch it fail for the expected reason.** A new test that passes
    before the code exists proves nothing; fix or delete it. For a bug, the test
    must reproduce the bug.
-3. **Human review of the failing test is the gate** — against the spec:
-   acceptance criteria, edge cases, error paths, expected behaviour. Reviewing a
-   test is cheaper and sharper than reviewing a diff.
+3. **Stop at RED for human review** against the spec: acceptance criteria,
+   edge cases, error paths, expected behaviour. Reviewing a test is cheaper and
+   sharper than reviewing a diff. Wait for explicit confirmation before
+   implementing; silence is not approval.
 4. **Implement the minimum** that turns it green, then refactor under a green
    suite.
 5. **Done means the whole suite is green** (`npm run test:unit`), the build
    succeeds, and lint adds no new errors — not "my new test passes". Run
    `npm run test:e2e` when the change touches UI, settings, or load/unload.
 
-Exceptions: pure refactors, docs and config need the existing suite green rather
-than a new test. Prototypes may skip the cycle, but the feature is not done
-without a test.
+Small, unambiguous changes such as typo fixes and documentation-only edits skip
+the gates. Pure refactors, docs, and config need the existing suite green rather
+than a new test. Any behaviour change still needs an acceptance criterion and a
+test. A prototype may skip the full gate sequence only with human agreement, and
+it is not done or mergeable without a criterion and a test.
 
 ### Writing (mandatory)
 
