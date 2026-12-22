@@ -1,6 +1,5 @@
 name: Documentation task
 description: Report a page that is wrong, missing, or unclear.
-title: ""
 labels: ["documentation"]
 type: Task
 body:

@@ -1,6 +1,5 @@
 name: Bug report
 description: Report something that is broken or behaves incorrectly.
-title: ""
 labels: ["bug"]
 type: Bug
 body:
