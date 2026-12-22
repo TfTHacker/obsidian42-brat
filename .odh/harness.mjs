@@ -9,6 +9,7 @@
  *   init    [--apply]      install whatever is missing (dry-run by default)
  *   upgrade [--apply]      bring managed files up to the shipped template version
  *   verify  [--e2e]        run the project's own harness
+ *   review  [--lint]       what the community directory's scanner would object to
  *   deploy  [--restore]    build + install into the sandbox vault + reload
  *
  * Flags: --root <dir>  --json  --with-ci  --force  --vault <name>
@@ -29,7 +30,7 @@ import { fileURLToPath } from "node:url";
 
 const SELF = fileURLToPath(import.meta.url);
 
-const HARNESS_VERSION = "1.7.2";
+const HARNESS_VERSION = "1.8.0";
 const SELF_DIR = path.dirname(fileURLToPath(import.meta.url));
 // Resolution order matters: a vendored copy at `<repo>/.odh/harness.mjs` finds
 // its templates at `.odh/templates`; the skill copy finds them one level up.
@@ -438,6 +439,7 @@ async function plan(detected, { examples = false } = {}) {
 	const hasE2eRunner = detected.pieces.find((piece) => piece.id === "e2e-runner").present || actions.some((a) => a.dest === "tests/e2e/run-obsidian-cli.mjs");
 	if (hasE2eRunner && !scripts["test:e2e"]) wanted["test:e2e"] = "node tests/e2e/run-obsidian-cli.mjs";
 	wanted["harness:audit"] = "node scripts/odh.mjs audit";
+	wanted["harness:review"] = "node scripts/odh.mjs review";
 	wanted["harness:upgrade"] = "node scripts/odh.mjs upgrade --apply";
 	for (const [key, value] of Object.entries(wanted)) {
 		if (scripts[key] === value) continue;
@@ -725,6 +727,235 @@ async function runVerify(withE2e) {
 	return outcomes;
 }
 
+// --- store review ---------------------------------------------------------
+
+/**
+ * What the community directory scans, expressed as checks a repo can run.
+ *
+ * The directory runs an ESLint configuration built on eslint-plugin-obsidianmd
+ * plus release-level checks (build verification, artifact attestation,
+ * vulnerable dependencies) and publishes the result as a Scorecard. This does
+ * not reproduce the scanner: it checks the parts a repository owns — versions,
+ * configuration, manifest wording, attestation, hygiene — and hands the rest to
+ * the project's own lint.
+ *
+ * Levels: fail exits 1, warn does not. A missing floor is a fail because the
+ * scanner is already stricter than an old plugin reports; wording is a fail
+ * because the submission bot rejects it.
+ */
+const REVIEW_FLOOR = "0.6.0";
+const DEPRECATED_PACKAGES = ["builtin-modules"];
+
+function parseVersion(text) {
+	const match = String(text ?? "").match(/(\d+)\.(\d+)\.(\d+)/);
+	return match ? [Number(match[1]), Number(match[2]), Number(match[3])] : null;
+}
+
+function versionAtLeast(have, want) {
+	const a = parseVersion(have);
+	const b = parseVersion(want);
+	if (!a || !b) return false;
+	for (let i = 0; i < 3; i += 1) {
+		if (a[i] !== b[i]) return a[i] > b[i];
+	}
+	return true;
+}
+
+async function readJsonIfPresent(rel) {
+	const file = abs(rel);
+	if (!(await exists(file))) return null;
+	return JSON.parse(await readFile(file, "utf8"));
+}
+
+async function review() {
+	const checks = [];
+	const add = (id, level, detail, fix) => checks.push({ id, level, detail, fix });
+
+	const pkg = (await readJsonIfPresent("package.json")) ?? {};
+	const manifest = (await readJsonIfPresent("manifest.json")) ?? {};
+	const config = (await readJsonIfPresent(".obsidian-dev-harness.json")) ?? {};
+	const floor = config.review?.eslintFloor ?? REVIEW_FLOOR;
+
+	// 1. The lint plugin the directory grades with.
+	const declared = pkg.devDependencies?.["eslint-plugin-obsidianmd"] ?? pkg.dependencies?.["eslint-plugin-obsidianmd"];
+	if (!declared) {
+		add("eslint-plugin", "fail", "eslint-plugin-obsidianmd is not a dependency", "npm i -D eslint-plugin-obsidianmd");
+	} else if (!versionAtLeast(declared, floor)) {
+		add("eslint-plugin", "fail", `declared ${declared}, directory runs ${floor}+`, `npm i -D eslint-plugin-obsidianmd@^${floor}`);
+	} else {
+		add("eslint-plugin", "pass", `declared ${declared}`);
+	}
+
+	const installedPath = abs("node_modules/eslint-plugin-obsidianmd/package.json");
+	if (await exists(installedPath)) {
+		const installed = JSON.parse(await readFile(installedPath, "utf8")).version;
+		if (!versionAtLeast(installed, floor)) {
+			add("eslint-installed", "warn", `installed ${installed}, directory runs ${floor}+`, "npm install");
+		} else {
+			add("eslint-installed", "pass", `installed ${installed}`);
+		}
+	} else {
+		add("eslint-installed", "warn", "dependencies not installed", "npm ci");
+	}
+
+	// 2. The config that makes those rules run.
+	const configFiles = (await readdir(ROOT)).filter((name) => /^eslint\.config\.(mjs|mts|cjs|cts|js|ts)$/.test(name));
+	if (configFiles.length === 0) {
+		add("eslint-config", "fail", "no flat ESLint config at the repo root", "add eslint.config.mjs (see references/store-review.md)");
+	} else {
+		const text = await readFile(abs(configFiles[0]), "utf8");
+		if (!/obsidianmd\.configs\.recommended/.test(text)) {
+			add("eslint-config", "fail", `${configFiles[0]} does not spread obsidianmd.configs.recommended`, "add the recommended config");
+		} else if (!/projectService/.test(text)) {
+			add("eslint-config", "warn", `${configFiles[0]} has no parserOptions.projectService; type-aware rules report nothing`, "add parserOptions.projectService");
+		} else {
+			add("eslint-config", "pass", `${configFiles[0]} uses the recommended config with type information`);
+		}
+		// The harness writes .mjs into .odh/, and the recommended config lints
+		// .mjs: without an ignore, `eslint .` dies on a file that is not the
+		// plugin's.
+		if (!/\.odh/.test(text)) {
+			add("eslint-ignores-odh", "fail", `${configFiles[0]} does not ignore .odh/, so eslint . fails on harness templates`, 'add ".odh" to globalIgnores');
+		} else {
+			add("eslint-ignores-odh", "pass", ".odh/ ignored");
+		}
+	}
+
+	// 3. The lint command the checks need to actually run. A repo may chain
+	// scripts (`lint` → `lint:biome && lint:eslint`), so any lint script that
+	// invokes eslint at the root counts.
+	const lintScripts = Object.entries(pkg.scripts ?? {}).filter(([name]) => /^lint/.test(name));
+	const rootLint = lintScripts.find(([, cmd]) => /\beslint \./.test(cmd));
+	if (lintScripts.length === 0) {
+		add("lint-script", "warn", "no lint script", 'add "lint": "eslint ."');
+	} else if (!rootLint) {
+		add("lint-script", "warn", `no lint script runs eslint at the root: ${lintScripts.map(([n]) => n).join(", ")}`, 'run "eslint ." so manifest.json and LICENSE are linted too');
+	} else {
+		add("lint-script", "pass", `${rootLint[0]}: ${rootLint[1]}`);
+	}
+
+	// 4. Manifest wording: the submission bot rejects these.
+	const description = String(manifest.description ?? "");
+	if (!description) {
+		add("manifest-description", "fail", "manifest.json has no description", "add one, 250 characters or fewer, ending in a period");
+	} else {
+		const problems = [];
+		if (!description.trim().endsWith(".")) problems.push("does not end with a period");
+		if (description.length > 250) problems.push(`${description.length} characters, limit 250`);
+		if (/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u.test(description)) problems.push("contains an emoji");
+		if (problems.length > 0) add("manifest-description", "fail", problems.join("; "), "rewrite the description");
+		else add("manifest-description", "pass", `${description.length} characters, ends with a period`);
+	}
+
+	const name = String(manifest.name ?? "");
+	if (name && /^[^a-z]+$/.test(name) && /[A-Z]/.test(name)) {
+		add("manifest-name", "warn", `"${name}" is all capitals`, "the directory warns about names in all caps");
+	} else if (name) {
+		add("manifest-name", "pass", name);
+	}
+
+	if (!parseVersion(manifest.minAppVersion)) {
+		add("manifest-minapp", "fail", "minAppVersion is missing or malformed", "set the oldest Obsidian the plugin supports");
+	} else {
+		add("manifest-minapp", "pass", `minAppVersion ${manifest.minAppVersion}`);
+	}
+
+	// 5. Release mechanics: attestation is what the Review tab reports as passed.
+	const workflowDir = abs(".github/workflows");
+	const workflows = (await exists(workflowDir)) ? (await readdir(workflowDir)).filter((f) => /\.ya?ml$/.test(f)) : [];
+	let attestation = null;
+	for (const file of workflows) {
+		const text = await readFile(path.join(workflowDir, file), "utf8");
+		if (/actions\/attest|attest-build-provenance/.test(text)) {
+			attestation = { file, main: /main\.js/.test(text) };
+			break;
+		}
+	}
+	if (!attestation) {
+		add("attestation", "warn", "no GitHub artifact attestation in any workflow", "actions/attest-build-provenance for main.js and styles.css");
+	} else if (!attestation.main) {
+		add("attestation", "warn", `${attestation.file} attests some assets but does not name main.js`, "include main.js in the attestation subject path");
+	} else {
+		add("attestation", "pass", `${attestation.file} attests the release assets`);
+	}
+
+	const trackedMain = spawnSync("git", ["ls-files", "--error-unmatch", "main.js"], { cwd: ROOT, encoding: "utf8" });
+	if (trackedMain.status === 0) {
+		add("build-output", "fail", "main.js is committed", "git rm --cached main.js and add it to .gitignore");
+	} else {
+		add("build-output", "pass", "main.js is not committed");
+	}
+
+	// 6. Hygiene the Health score reads.
+	for (const [id, file] of [["readme", "README.md"], ["license", "LICENSE"], ["contributing", "CONTRIBUTING.md"]]) {
+		const present = await exists(abs(file));
+		if (present) add(id, "pass", `${file} present`);
+		else add(id, id === "contributing" ? "warn" : "fail", `${file} missing`, `add ${file}`);
+	}
+
+	// 7. Dependencies the directory flags.
+	const allDeps = { ...pkg.dependencies, ...pkg.devDependencies };
+	const deprecated = DEPRECATED_PACKAGES.filter((name) => allDeps[name]);
+	if (deprecated.length > 0) {
+		add("deprecated-packages", "warn", deprecated.join(", "), "replace with Node.js built-ins");
+	} else {
+		add("deprecated-packages", "pass", "no flagged packages");
+	}
+
+	// 8. Optional: the project's own lint, which is where deprecated Obsidian
+	// APIs show up. Slow, so it runs only when asked.
+	if (flag("lint")) {
+		const run = spawnSync("npx", ["eslint", ".", "--format", "json"], {
+			cwd: ROOT,
+			encoding: "utf8",
+			maxBuffer: 64 * 1024 * 1024,
+			timeout: 300_000,
+		});
+		let parsed = null;
+		try {
+			parsed = JSON.parse(run.stdout || "[]");
+		} catch {
+			parsed = null;
+		}
+		if (!parsed) {
+			const tail = `${run.stdout ?? ""}${run.stderr ?? ""}`.trim().split("\n").slice(-4).join(" ");
+			add("eslint-run", "fail", `eslint did not complete: ${tail}`, "fix the config so lint runs");
+		} else {
+			const errors = parsed.reduce((sum, file) => sum + file.errorCount, 0);
+			const warnings = parsed.reduce((sum, file) => sum + file.warningCount, 0);
+			const byRule = new Map();
+			for (const file of parsed) {
+				for (const message of file.messages) {
+					const key = message.ruleId ?? "unlabelled";
+					byRule.set(key, (byRule.get(key) ?? 0) + 1);
+				}
+			}
+			const worst = [...byRule.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([rule, n]) => `${rule} ×${n}`);
+			const detail = `${errors} error(s), ${warnings} warning(s)${worst.length ? ` — ${worst.join(", ")}` : ""}`;
+			add("eslint-run", errors > 0 ? "fail" : warnings > 0 ? "warn" : "pass", detail, errors > 0 ? "npm run lint" : "");
+		}
+	}
+
+	const failed = checks.filter((c) => c.level === "fail");
+	const warned = checks.filter((c) => c.level === "warn");
+	const report = { root: ROOT, checks, ok: failed.length === 0, failed: failed.map((c) => c.id), warned: warned.map((c) => c.id) };
+
+	if (AS_JSON) {
+		console.log(JSON.stringify(report, null, 2));
+	} else {
+		print(`store review — ${ROOT}`);
+		print(`floor: eslint-plugin-obsidianmd ${floor}${flag("lint") ? "" : " (pass --lint to run eslint)"}`);
+		print("");
+		for (const entry of checks) {
+			print(`  ${entry.level === "pass" ? "ok  " : entry.level === "fail" ? "FAIL" : "warn"} ${entry.id.padEnd(22)} ${entry.detail}`);
+			if (entry.level !== "pass" && entry.fix) print(`       ${" ".repeat(22)} ${entry.fix}`);
+		}
+		print("");
+		print(report.ok ? `${checks.length - warned.length} check(s) pass${warned.length ? `, ${warned.length} warning(s)` : ""}` : `${failed.length} blocking issue(s): ${failed.map((c) => c.id).join(", ")}`);
+	}
+	return report.ok ? 0 : 1;
+}
+
 // --- main -----------------------------------------------------------------
 
 const detected = await detect();
@@ -740,6 +971,10 @@ switch (command) {
 		if (AS_JSON) console.log(JSON.stringify(report, null, 2));
 		else renderAudit(report);
 		process.exitCode = report.ok ? 0 : 1;
+		break;
+	}
+	case "review": {
+		process.exitCode = await review();
 		break;
 	}
 	case "init":

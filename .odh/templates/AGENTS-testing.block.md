@@ -11,6 +11,7 @@ Choose the cheapest layer that observes the behaviour.
 npm run test:unit          # headless, CI-safe, seconds
 npm run test:e2e           # live Obsidian, disposable test vault (desktop only)
 npm run harness:audit      # is the harness complete and current?
+npm run harness:review     # what the community directory's scanner would object to
 ```
 
 **No harness here yet?** `harness:audit` says so and stops. Install it from the

@@ -95,7 +95,7 @@ export default class AddNewTheme extends Modal {
 			byTfThacker.appendText(commonText.and);
 			byTfThacker.createEl("a", {
 				href: "https://github.com/johannrichard",
-				// eslint-disable-next-line obsidianmd/ui/sentence-case -- preserve author's lowercase handle
+				 
 				text: "johannrichard",
 			});
 			byTfThacker.addClass("brat-credits");

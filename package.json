@@ -17,7 +17,8 @@
     "test:unit": "node scripts/run-unit-tests.mjs",
     "test:e2e": "node tests/e2e/run-obsidian-cli.mjs",
     "harness:audit": "node scripts/odh.mjs audit",
-    "harness:upgrade": "node scripts/odh.mjs upgrade --apply"
+    "harness:upgrade": "node scripts/odh.mjs upgrade --apply",
+    "harness:review": "node scripts/odh.mjs review"
   },
   "author": "TfT Hacker",
   "license": "MIT",
@@ -39,7 +40,7 @@
     "esbuild": "0.28.1",
     "esbuild-copy-static-files": "^0.1.0",
     "eslint": "^9.39.1",
-    "eslint-plugin-obsidianmd": "^0.3.0",
+    "eslint-plugin-obsidianmd": "^0.6.0",
     "globals": "^17.0.0",
     "jiti": "^2.7.0",
     "jsdom": "^26.1.0",
@@ -50,7 +51,7 @@
     "tslib": "^2.8.1",
     "typedoc": "^0.28.20",
     "typescript": "6.0.3",
-    "typescript-eslint": "^8.46.4"
+    "typescript-eslint": "^8.77.0"
   },
   "dependencies": {
     "semver": "^7.7.2"

@@ -388,7 +388,7 @@ export class BratSettingsTab extends PluginSettingTab {
 				const secretValue = secretName ? this.plugin.app.secretStorage.getSecret(secretName) : "";
 				const isSecretMissing = Boolean(secretName && !secretValue);
 
-				// eslint-disable-next-line obsidianmd/prefer-active-doc -- BRAT compatibility: activeDocument breaks settings description rendering
+				 
 				const pluginDescription = this.createTrackedPluginDescriptionFragment(p, bp);
 
 				pluginSettingContainer.setName(createGitHubResourceLink(p)).setDesc(pluginDescription);
@@ -414,7 +414,7 @@ export class BratSettingsTab extends PluginSettingTab {
 					pluginSettingContainer.addButton((btn: ButtonComponent) => {
 						if (isSecretMissing) {
 							// Token name configured but secret missing: make button red, disabled, and show informative tooltip
-							btn.setIcon("sync").setTooltip(text.betaPluginList.secretMissingTooltip(secretName)).setWarning().setDisabled(true);
+							btn.setIcon("sync").setTooltip(text.betaPluginList.secretMissingTooltip(secretName)).setDestructive().setDisabled(true);
 						} else {
 							const canUpdate = isAllowedByPause(this.plugin, "plugin", p, "manual");
 							btn
@@ -436,7 +436,7 @@ export class BratSettingsTab extends PluginSettingTab {
 						btn.setIcon("edit").setTooltip(text.betaPluginList.changeVersionAndUpdateSettings);
 
 						if (isSecretMissing) {
-							btn.setWarning();
+							btn.setDestructive();
 						}
 
 						btn.onClick(() => {
@@ -454,7 +454,7 @@ export class BratSettingsTab extends PluginSettingTab {
 						btn
 							.setIcon("cross")
 							.setTooltip(text.betaPluginList.removeThisBetaPlugin)
-							.setWarning()
+							.setDestructive()
 							.onClick(() => {
 								if (btn.buttonEl.textContent === "") {
 									btn.setButtonText(text.betaPluginList.confirmRemoval);
@@ -774,9 +774,9 @@ export class BratSettingsTab extends PluginSettingTab {
 		const guideUrl =
 			"https://github.com/TfTHacker/obsidian42-brat/blob/main/BRAT-DEVELOPER-GUIDE.md#managing-beta-plugin-and-theme-lists-in-settings";
 		const text = getTranslations().settings.betaPluginList.description;
-		// eslint-disable-next-line obsidianmd/prefer-active-doc -- BRAT compatibility: activeDocument breaks settings description rendering
-		const fragment = document.createDocumentFragment();
-		const line = fragment.createEl("div");
+		 
+		const fragment = createFragment();
+		const line = fragment.createDiv();
 		line.createSpan({ text: text.editAndRemove });
 		line.appendText(" ");
 		line.createEl("a", {
@@ -807,8 +807,8 @@ export class BratSettingsTab extends PluginSettingTab {
 	/** Redraws the settings on Obsidian versions without setting definitions, keeping the scroll position */
 	private redisplay(): void {
 		const { scrollTop } = this.containerEl;
-		// eslint-disable-next-line @typescript-eslint/no-deprecated -- display() is the whole settings page on Obsidian before 1.13
-		this.display();
+		 
+		this.update();
 		this.containerEl.scrollTop = scrollTop;
 	}
 
@@ -863,8 +863,8 @@ export class BratSettingsTab extends PluginSettingTab {
 	}
 
 	private createTrackedPluginDescriptionFragment(repository: string, trackedPlugin?: PluginVersion): DocumentFragment {
-		// eslint-disable-next-line obsidianmd/prefer-active-doc -- BRAT compatibility: activeDocument breaks settings description rendering
-		const fragment = document.createDocumentFragment();
+		 
+		const fragment = createFragment();
 		for (const line of this.trackedPluginDescriptionLines(repository, trackedPlugin)) {
 			fragment.createDiv({ text: line.text, cls: line.cls, title: line.title });
 		}

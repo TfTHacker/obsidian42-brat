@@ -1,4 +1,4 @@
-// @odh:template scripts/run-unit-tests.mjs v1
+// @odh:template scripts/run-unit-tests.mjs v2
 /**
  * Headless unit-test runner for an Obsidian plugin.
  *
@@ -130,6 +130,13 @@ for (const entry of entries) {
 			outfile,
 			alias: { obsidian: mockPath },
 			plugins: [pluginAlias],
+			// Bundled CommonJS dependencies (nunjucks, spacetime, …) call
+			// require() at load time. The bundle is ESM, so supply a real
+			// require through createRequire; without it Node throws
+			// "Dynamic require of \"events\" is not supported".
+			banner: {
+				js: "import { createRequire as __odhCreateRequire } from \"node:module\"; const require = __odhCreateRequire(import.meta.url);",
+			},
 			// jsdom stays external: opt in per test, never bundle a DOM engine.
 			external: ["jsdom", "electron"],
 			logLevel: "warning",

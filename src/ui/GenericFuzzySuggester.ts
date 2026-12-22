@@ -56,12 +56,11 @@ export class GenericFuzzySuggester extends FuzzySuggestModal<SuggesterItem> {
 	}
 
 	renderSuggestion(item: FuzzyMatch<SuggesterItem>, el: HTMLElement): void {
-		el.createEl("div", { text: item.item.display });
+		el.createDiv({ text: item.item.display });
 	}
 
 	enterTrigger(evt: KeyboardEvent): void {
-		// eslint-disable-next-line obsidianmd/prefer-active-doc -- BRAT compatibility: activeDocument breaks suggester selection
-		const selectedText = document.querySelector(
+		const selectedText = activeDocument.querySelector(
 			".suggestion-item.is-selected div",
 		)?.textContent;
 		const item = this.data.find((i) => i.display === selectedText);
