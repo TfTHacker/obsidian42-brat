@@ -1,4 +1,4 @@
-<!-- odh:begin testing v10 -->
+<!-- odh:begin testing v11 -->
 ## Testing
 
 Two layers, no test framework. Unit tests run headless in Node; UI and
@@ -68,6 +68,9 @@ That vendors the harness into `.odh/` and adds the scripts above. Read
 
   `ephemeral` builds a fresh vault every run, deletes it afterwards, and reopens
   the vault you were working in.
+- A check that reads the command registry must poll. Obsidian empties and
+  refills it while the plugin reloads, so a `commands` listing taken right
+  after `plugin:reload` comes back empty and then fills a second later.
 - Add assertions in `tests/e2e/checks/*.mjs` (`export const checks = [{ name,
   run(ctx) }]`), never by editing the runner: the runner is a managed file.
 - UI checks do not run in CI. Keep them local and deterministic.
