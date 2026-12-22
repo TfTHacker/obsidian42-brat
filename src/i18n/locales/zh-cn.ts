@@ -116,6 +116,12 @@ export const zhCn = {
 			confirmRemoval: "再次点击确认移除",
 			copyThemeIdentifier: "复制主题标识符",
 		},
+		pauseUpdates: {
+			pause: "暂停更新",
+			changePause: "更新已暂停：更改",
+			isPaused: "更新已暂停",
+			paused: "（更新已暂停）",
+		},
 		copyIdentifier: {
 			copied: (identifier: string): string => `已复制：${identifier}`,
 			failed: "复制标识符失败，请检查剪贴板权限。",
@@ -129,6 +135,32 @@ export const zhCn = {
 		themeDesc: "仅当此主题的最后一次更改至少达到此天数时才更新。留空则使用默认值。",
 		useDefault: (days: number): string => `默认（${days}）`,
 		ownAge: (days: number): string => `（最短天数：${days} 天）`,
+	},
+	pauseUpdatesModal: {
+		title: (repository: string): string => `暂停更新：${repository}`,
+		pause: {
+			name: "暂停更新",
+			desc: "在你取消暂停之前，BRAT 不会更新此项。",
+		},
+		exceptionsHeading: "仍然允许",
+		exceptions: {
+			startup: {
+				name: "启动时检查",
+				desc: "BRAT 在启动时检查更新时更新此项。",
+			},
+			updateAll: {
+				name: "全部更新",
+				desc: "运行更新全部的命令时包含此项。",
+			},
+			manual: {
+				name: "手动更新",
+				desc: "保留更新按钮，以及更新或重新安装单个插件的命令。",
+			},
+			notices: {
+				name: "通知",
+				desc: "仅检查更新时提示新版本，并在插件进入社区商店时提示。",
+			},
+		},
 	},
 	addBetaPluginModal: {
 		buttons: {

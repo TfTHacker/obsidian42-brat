@@ -34,10 +34,20 @@ export interface PluginVersion {
 	pluginId?: string; // id in the manifest of the installed plugin, used to notice when a repository changes it
 }
 
+/** Something a pause can still let through */
+export type PauseException = "startup" | "updateAll" | "manual" | "notices";
+
+export interface UpdatePause {
+	type: "plugin" | "theme";
+	repo: string; // path to the GitHub repository
+	exceptions: PauseException[];
+}
+
 export interface Settings {
 	pluginList: string[];
 	pluginSubListFrozenVersion: PluginVersion[];
 	themesList: ThemeInforamtion[];
+	pausedUpdates: UpdatePause[];
 	updateAtStartup: boolean;
 	updateThemesAtStartup: boolean;
 	preferStableThemeCss: boolean;
@@ -61,6 +71,7 @@ export const DEFAULT_SETTINGS: Settings = {
 	pluginList: [],
 	pluginSubListFrozenVersion: [],
 	themesList: [],
+	pausedUpdates: [],
 	updateAtStartup: true,
 	updateThemesAtStartup: true,
 	preferStableThemeCss: false,

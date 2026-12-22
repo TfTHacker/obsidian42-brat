@@ -27,6 +27,7 @@ import {
 	type Release,
 } from "./githubUtils";
 import { getMinimumReleaseAge, getReleaseAgeCutoff, getReleaseDate, isOldEnough } from "./releaseAge";
+import { isAllowedByPause, removeUpdatePause } from "./updatePause";
 
 /**
  * all the files needed for a plugin based on the release files are hre
@@ -1245,9 +1246,15 @@ export default class BetaPlugins {
 	 * walks through the list of plugins without frozen version and performs an update
 	 *
 	 * @param showInfo - should this with a started/completed message - useful when ran from CP
+	 * @param onlyCheckDontUpdate - only report new versions
+	 * @param trigger - what started the update, as a paused plugin can allow one and not the other
 	 *
 	 */
-	async checkForPluginUpdatesAndInstallUpdates(showInfo = false, onlyCheckDontUpdate = false): Promise<void> {
+	async checkForPluginUpdatesAndInstallUpdates(
+		showInfo = false,
+		onlyCheckDontUpdate = false,
+		trigger: "startup" | "updateAll" = "updateAll",
+	): Promise<void> {
 		if (!(await isConnectedToInternet())) {
 			console.debug("BRAT: No internet detected.");
 			return;
@@ -1260,15 +1267,21 @@ export default class BetaPlugins {
 		const frozenVersions = new Map(this.plugin.settings.pluginSubListFrozenVersion.map((f) => [f.repo, f.version]));
 		// Create a map of repo to tokenName for per-repo tokens
 		const repoTokens = new Map(this.plugin.settings.pluginSubListFrozenVersion.map((f) => [f.repo, f.tokenName || ""]));
+		const pausedPlugins: string[] = [];
 		for (const bp of this.plugin.settings.pluginList) {
 			// Skip if repo is frozen and not set to "latest"
 			const version = frozenVersions.get(bp);
 			if (version && version !== "latest") {
 				continue;
 			}
+			if (!isAllowedByPause(this.plugin, "plugin", bp, onlyCheckDontUpdate ? "notices" : trigger)) {
+				pausedPlugins.push(bp);
+				continue;
+			}
 			await this.updatePlugin(bp, onlyCheckDontUpdate, false, false, repoTokens.get(bp) || "");
 		}
-		const msg2 = "Checking for plugin updates COMPLETED";
+		const pausedText = pausedPlugins.length ? `\nSkipped because updates are paused: ${pausedPlugins.join(", ")}` : "";
+		const msg2 = `Checking for plugin updates COMPLETED${pausedText}`;
 		await this.plugin.log(msg2, true);
 		if (showInfo) {
 			if (newNotice) {
@@ -1290,6 +1303,7 @@ export default class BetaPlugins {
 	deletePlugin(repositoryPath: string): void {
 		const msg = `Removed ${repositoryPath} from BRAT plugin list`;
 		void this.plugin.log(msg, true);
+		removeUpdatePause(this.plugin, "plugin", repositoryPath);
 		this.plugin.settings.pluginList = this.plugin.settings.pluginList.filter((b) => b !== repositoryPath);
 		this.plugin.settings.pluginSubListFrozenVersion = this.plugin.settings.pluginSubListFrozenVersion.filter(
 			(b) => b.repo !== repositoryPath,
@@ -1410,6 +1424,7 @@ export default class BetaPlugins {
 		try {
 			const graduated = await this.getOfficiallyReleasedPlugins();
 			for (const plugin of graduated) {
+				if (!isAllowedByPause(this.plugin, "plugin", plugin.repo, "notices")) continue;
 				const msg = `${plugin.repo} has been officially released (stable: ${plugin.stableVersion}). You can remove it from BRAT and use Obsidian's built-in updates.`;
 				await this.plugin.log(msg, true);
 				toastMessage(this.plugin, msg, 30, () => {

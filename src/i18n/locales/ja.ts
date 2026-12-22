@@ -119,6 +119,12 @@ export const ja = {
 			confirmRemoval: "もう一度クリックして削除を確認",
 			copyThemeIdentifier: "テーマ識別子をコピー",
 		},
+		pauseUpdates: {
+			pause: "更新を一時停止",
+			changePause: "更新は一時停止中：変更",
+			isPaused: "更新は一時停止中です",
+			paused: "（更新停止中）",
+		},
 		copyIdentifier: {
 			copied: (identifier: string): string => `コピーしました：${identifier}`,
 			failed: "識別子のコピーに失敗しました。クリップボードの権限を確認してください。",
@@ -132,6 +138,32 @@ export const ja = {
 		themeDesc: "最後の変更からこの日数以上経過した場合にのみ、このテーマを更新します。空欄の場合は既定値を使用します。",
 		useDefault: (days: number): string => `既定（${days}）`,
 		ownAge: (days: number): string => `（最小経過日数：${days} 日）`,
+	},
+	pauseUpdatesModal: {
+		title: (repository: string): string => `更新を一時停止：${repository}`,
+		pause: {
+			name: "更新を一時停止",
+			desc: "一時停止を解除するまで、BRAT はこの項目を更新しません。",
+		},
+		exceptionsHeading: "引き続き許可する操作",
+		exceptions: {
+			startup: {
+				name: "起動時の確認",
+				desc: "BRAT が起動時に更新を確認するときに更新します。",
+			},
+			updateAll: {
+				name: "すべて更新",
+				desc: "すべてを更新するコマンドの対象に含めます。",
+			},
+			manual: {
+				name: "手動での更新",
+				desc: "更新ボタンと、単一のプラグインを更新または再インストールするコマンドを引き続き使用できます。",
+			},
+			notices: {
+				name: "通知",
+				desc: "更新の確認のみを行ったときの新しいバージョンと、コミュニティストアへの公開を通知します。",
+			},
+		},
 	},
 	addBetaPluginModal: {
 		buttons: {

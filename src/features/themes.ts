@@ -7,8 +7,15 @@ import { addBetaThemeToList, updateBetaThemeLastUpdateChecksum } from "../settin
 import { isConnectedToInternet } from "../utils/internetconnection";
 import { toastMessage } from "../utils/notifications";
 import { isSafeVaultFolderName } from "../utils/utils";
-import { checksumForString, grabCommmunityThemeCssFile, grabCommmunityThemeManifestFile, grabLastCommitDateForFile } from "./githubUtils";
+import {
+	checksumForString,
+	grabChecksumOfThemeCssFile,
+	grabCommmunityThemeCssFile,
+	grabCommmunityThemeManifestFile,
+	grabLastCommitDateForFile,
+} from "./githubUtils";
 import { getMinimumReleaseAge, getReleaseAgeCutoff, isOldEnough } from "./releaseAge";
+import { isAllowedByPause, removeUpdatePause } from "./updatePause";
 
 type ThemeCssFile = "theme.css" | "theme-beta.css";
 
@@ -127,9 +134,14 @@ export const themeSave = async (plugin: BratPlugin, cssGithubRepository: string,
  *
  * @param plugin   - ThePlugin
  * @param showInfo - provide  notices during the update proces
+ * @param trigger  - what started the update, as a paused theme can allow one and not the other
  *
  */
-export const themesCheckAndUpdates = async (plugin: BratPlugin, showInfo: boolean): Promise<void> => {
+export const themesCheckAndUpdates = async (
+	plugin: BratPlugin,
+	showInfo: boolean,
+	trigger: "startup" | "updateAll" = "updateAll",
+): Promise<void> => {
 	if (!(await isConnectedToInternet())) {
 		console.debug("BRAT: No internet detected.");
 		return;
@@ -139,7 +151,12 @@ export const themesCheckAndUpdates = async (plugin: BratPlugin, showInfo: boolea
 	await plugin.log(msg1, true);
 	if (showInfo && plugin.settings.notificationsEnabled) newNotice = new Notice(`BRAT\n${msg1}`, 30000);
 	const waitingThemes: string[] = [];
+	const pausedThemes: string[] = [];
 	for (const t of plugin.settings.themesList) {
+		if (!isAllowedByPause(plugin, "theme", t.repo, trigger)) {
+			pausedThemes.push(t.repo);
+			continue;
+		}
 		// Guard each theme independently so one bad manifest/repo doesn't abort the
 		// whole update loop (and leave the "STARTED" notice hanging).
 		try {
@@ -157,7 +174,8 @@ export const themesCheckAndUpdates = async (plugin: BratPlugin, showInfo: boolea
 		}
 	}
 	const waitingText = waitingThemes.length ? `\nChanged, but not old enough yet: ${waitingThemes.join(", ")}` : "";
-	const msg2 = `Checking for theme updates COMPLETED${waitingText}`;
+	const pausedText = pausedThemes.length ? `\nSkipped because updates are paused: ${pausedThemes.join(", ")}` : "";
+	const msg2 = `Checking for theme updates COMPLETED${waitingText}${pausedText}`;
 	await plugin.log(msg2, true);
 	if (showInfo) {
 		if (plugin.settings.notificationsEnabled && newNotice) newNotice.hide();
@@ -174,6 +192,7 @@ export const themesCheckAndUpdates = async (plugin: BratPlugin, showInfo: boolea
  */
 export const themeDelete = (plugin: BratPlugin, cssGithubRepository: string): void => {
 	const text = getTranslations().themeMessages;
+	removeUpdatePause(plugin, "theme", cssGithubRepository);
 	plugin.settings.themesList = plugin.settings.themesList.filter((t) => t.repo !== cssGithubRepository);
 	void plugin.saveSettings();
 	const msg = text.removed(cssGithubRepository);
