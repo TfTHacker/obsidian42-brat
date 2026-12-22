@@ -1,0 +1,27 @@
+name: Documentation task
+description: Report a page that is wrong, missing, or unclear.
+title: ""
+labels: ["documentation"]
+type: Task
+body:
+  - type: textarea
+    id: location
+    attributes:
+      label: Where is the documentation?
+      description: Link to the page, or name the file and section in this repository.
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: What is wrong or missing?
+    validations:
+      required: true
+
+  - type: textarea
+    id: correction
+    attributes:
+      label: What should it say?
+    validations:
+      required: false
