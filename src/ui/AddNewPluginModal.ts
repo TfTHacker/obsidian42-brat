@@ -9,7 +9,9 @@ import { getTranslations } from "../i18n";
 import type BratPlugin from "../main";
 import { existBetaPluginInList, getPluginReleaseChannel, type ReleaseChannel, updatePluginTokenName } from "../settings";
 import { toastMessage } from "../utils/notifications";
+import { isNonBratPluginIdCollision } from "../utils/utils";
 import { promotionalLinks } from "./Promotional";
+import { showBratSettings } from "./showBratSettings";
 import { VersionSuggestModal } from "./VersionSuggestModal";
 
 /**
@@ -32,6 +34,11 @@ export default class AddNewPluginModal extends Modal {
 	private releaseChannel?: ReleaseChannel | "default";
 	private releaseChannelSetting: Setting | null = null;
 	private releaseChannelDropdown: DropdownComponent | null = null;
+	private pluginIdEl: HTMLElement | null = null;
+	// Counts lookups, so a slow answer for an earlier choice is ignored.
+	private pluginIdRequest = 0;
+	// Ids already looked up, to spare GitHub requests.
+	private readonly pluginIds = new Map<string, string>();
 	// Versions loaded for the current repository (used to rebuild the dropdown on toggle).
 	private loadedVersions: ReleaseVersion[] = [];
 	private versionsAvailable = false;
@@ -80,6 +87,49 @@ export default class AddNewPluginModal extends Modal {
 	private showStoredReleaseChannel(): void {
 		if (this.releaseChannel) return;
 		this.releaseChannelDropdown?.setValue(getPluginReleaseChannel(this.plugin, this.address) ?? "default");
+	}
+
+	/** The token to use for the entered repository: its own, or the global one */
+	private getTokenValue(): string {
+		const secretName = this.secretName || this.plugin.settings.globalTokenName;
+		return secretName ? this.plugin.app.secretStorage.getSecret(secretName) || "" : "";
+	}
+
+	private clearPluginId(): void {
+		this.pluginIdRequest++;
+		this.pluginIdEl?.empty();
+	}
+
+	/** Show which plugin id the chosen version installs, and whether that id needs attention */
+	private async showPluginId(): Promise<void> {
+		this.clearPluginId();
+		if (!this.pluginIdEl || !this.address || !this.version) return;
+		const request = this.pluginIdRequest;
+		const repo = scrubRepositoryUrl(this.address);
+		const cacheKey = `${repo}@${this.version}`;
+		let id = this.pluginIds.get(cacheKey) ?? null;
+		try {
+			id ??= await this.betaPlugins.getReleasePluginId(repo, this.version, this.getTokenValue());
+			if (id) this.pluginIds.set(cacheKey, id);
+		} catch (error) {
+			// Only extra information: installing reports the problem
+			if (this.plugin.settings.debuggingMode) console.debug("BRAT: could not look up the plugin id", repo, error);
+		}
+		// The user chose something else in the meantime
+		if (!id || request !== this.pluginIdRequest) return;
+
+		const text = getTranslations().addBetaPluginModal.pluginId;
+		this.pluginIdEl.createDiv({ text: text.label(id) });
+		const { manifests } = this.plugin.app.plugins;
+		const knownId = this.plugin.settings.pluginSubListFrozenVersion.find((p) => p.repo === repo)?.pluginId;
+		const isCollision = isNonBratPluginIdCollision({
+			pluginId: id,
+			repositoryPath: repo,
+			installedPluginIds: Object.keys(manifests),
+			bratTrackedRepos: this.plugin.settings.pluginList,
+		});
+		if (knownId && knownId !== id) this.pluginIdEl.createDiv({ cls: "validation-status-error", text: text.changed(knownId) });
+		else if (isCollision) this.pluginIdEl.createDiv({ cls: "validation-status-error", text: text.alreadyUsed(manifests[id].name) });
 	}
 
 	/** Grey out / enable the version dropdown to match the "use latest" checkbox. */
@@ -188,6 +238,7 @@ export default class AddNewPluginModal extends Modal {
 				dropdown.onChange((value: string) => {
 					this.version = value;
 					this.updateAddButtonState();
+					void this.showPluginId();
 				});
 				dropdown.setValue(selectedVersion);
 
@@ -210,6 +261,7 @@ export default class AddNewPluginModal extends Modal {
 							this.version = version;
 							button.setButtonText(version === "latest" ? text.version.latestVersion : version || text.version.selectVersionEllipsis);
 							this.updateAddButtonState();
+							void this.showPluginId();
 						});
 						modal.open();
 					});
@@ -244,6 +296,7 @@ export default class AddNewPluginModal extends Modal {
 						addressEl.onChange((value) => {
 							this.address = scrubRepositoryUrl(value.trim());
 							this.showStoredReleaseChannel();
+							this.clearPluginId();
 							if (this.version !== "" && (!this.address || !this.isGitHubRepositoryMatch(this.address))) {
 								// Disable version dropdown if version is set and address is empty
 								if (this.versionSetting) {
@@ -337,6 +390,7 @@ export default class AddNewPluginModal extends Modal {
 							this.version = "";
 						}
 						this.applyVersionSelectionState();
+						void this.showPluginId();
 					});
 				});
 
@@ -360,6 +414,7 @@ export default class AddNewPluginModal extends Modal {
 			this.versionSetting = new Setting(formEl).setClass("version-setting").setClass("disabled-setting");
 			this.updateVersionDropdown(this.versionSetting, [], this.version);
 			this.versionSetting.setDisabled(true);
+			this.pluginIdEl = formEl.createDiv("validation-status");
 
 			// Token setting section
 			const tokenElement = formEl.createDiv("token-setting");
@@ -494,6 +549,7 @@ export default class AddNewPluginModal extends Modal {
 	private async updateRepositoryVersionInfo(selectedVersion = "", validationStatusEl?: HTMLElement) {
 		const text = getTranslations().addBetaPluginModal;
 		const validateInputEl = this.repositoryAddressEl;
+		this.clearPluginId();
 		if (this.plugin.settings.debuggingMode) {
 			console.debug(`[BRAT] Updating version dropdown for ${this.address} with selected version ${selectedVersion}`);
 		}
@@ -514,21 +570,10 @@ export default class AddNewPluginModal extends Modal {
 		const scrubbedAddress = scrubRepositoryUrl(this.address);
 
 		try {
-			// Get the actual token value from SecretStorage
-			let tokenToUse = "";
-			if (this.secretName) {
-				const tokenValue = this.plugin.app.secretStorage.getSecret(this.secretName);
-				if (tokenValue) {
-					tokenToUse = tokenValue;
-				}
-			} else if (this.plugin.settings.globalTokenName) {
-				const globalToken = this.plugin.app.secretStorage.getSecret(this.plugin.settings.globalTokenName);
-				if (globalToken) {
-					tokenToUse = globalToken;
-				}
-			}
+			const versions = await fetchReleaseVersions(scrubbedAddress, this.plugin.settings.debuggingMode, this.getTokenValue());
 
-			const versions = await fetchReleaseVersions(scrubbedAddress, this.plugin.settings.debuggingMode, tokenToUse);
+			// The address changed while loading: a newer request fills the list
+			if (scrubbedAddress !== scrubRepositoryUrl(this.address)) return;
 
 			if (versions && versions.length > 0) {
 				// Add valid-repository class
@@ -545,6 +590,7 @@ export default class AddNewPluginModal extends Modal {
 					this.updateVersionDropdown(this.versionSetting, versions, selectedVersion);
 					this.applyVersionSelectionState();
 				}
+				void this.showPluginId();
 			} else {
 				// Add invalid-repository class
 				validateInputEl?.inputEl.classList.remove("valid-repository");
@@ -603,8 +649,7 @@ export default class AddNewPluginModal extends Modal {
 
 	onClose(): void {
 		if (this.openSettingsTabAfterwards) {
-			this.plugin.app.setting.open();
-			this.plugin.app.setting.openTabById(this.plugin.APP_ID);
+			showBratSettings(this.plugin);
 		}
 	}
 

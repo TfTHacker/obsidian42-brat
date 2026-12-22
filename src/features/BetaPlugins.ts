@@ -10,6 +10,7 @@ import {
 	existBetaPluginInList,
 	getPluginReleaseChannel,
 	type ReleaseChannel,
+	updatePluginId,
 	updatePluginReleaseChannel,
 } from "../settings";
 import AddNewPluginModal from "../ui/AddNewPluginModal";
@@ -482,6 +483,23 @@ export default class BetaPlugins {
 				return false;
 			}
 
+			const knownPluginId = this.plugin.settings.pluginSubListFrozenVersion.find((p) => p.repo === repositoryPath)?.pluginId;
+			if (knownPluginId && knownPluginId !== primaryManifest.id) {
+				if (updatePluginFiles && !forceReinstall) {
+					const msg = `${repositoryPath}\nNot updated: its plugin id changed from "${knownPluginId}" to "${primaryManifest.id}". If you expect this, change the version of this plugin in the BRAT settings to install it.`;
+					await this.plugin.log(msg, true);
+					toastMessage(this.plugin, msg, 30);
+					return false;
+				}
+				if (!(await this.confirmChangedPluginId(repositoryPath, knownPluginId, primaryManifest.id))) {
+					await this.plugin.log(
+						`${repositoryPath}\nInstall cancelled: its plugin id changed from "${knownPluginId}" to "${primaryManifest.id}".`,
+						true,
+					);
+					return false;
+				}
+			}
+
 			let isIncompatible = false;
 
 			// Check manifest minAppVersion and current version of Obisidan, don't load plugin if not compatible
@@ -666,6 +684,7 @@ export default class BetaPlugins {
 					specifyVersion,
 					isIncompatible,
 					secretName, // Store secret name in settings
+					primaryManifest.id,
 				);
 				if (releaseChannel) updatePluginReleaseChannel(this.plugin, repositoryPath, toStoredChannel(releaseChannel));
 				if (enableAfterInstall) {
@@ -721,6 +740,9 @@ export default class BetaPlugins {
 					console.error("BRAT - Local Manifest Load", primaryManifest.id, JSON.stringify(e, null, 2));
 					return false;
 				}
+
+				// Plugins installed before BRAT stored the id get it here
+				updatePluginId(this.plugin, repositoryPath, primaryManifest.id);
 
 				if (specifyVersion !== "" && specifyVersion !== "latest") {
 					// skip the frozen version plugin
@@ -844,6 +866,62 @@ export default class BetaPlugins {
 		} catch (e) {
 			if (this.plugin.settings.debuggingMode) console.error("reload plugin", e);
 		}
+	}
+
+	/**
+	 * Asks whether to install a plugin whose repository now uses another plugin id
+	 *
+	 * @returns true if the user wants to install it
+	 */
+	private async confirmChangedPluginId(repositoryPath: string, oldId: string, newId: string): Promise<boolean> {
+		const existingPlugin = this.plugin.app.plugins.manifests[newId];
+		return await confirm({
+			app: this.plugin.app,
+			title: "Plugin id changed",
+			okButtonText: "Install anyway",
+			message: createFragment((f) => {
+				f.appendText("The plugin id of ");
+				f.createEl("code", { text: repositoryPath });
+				f.appendText(" changed from ");
+				f.createEl("code", { text: oldId });
+				f.appendText(" to ");
+				f.createEl("code", { text: newId });
+				f.appendText(".");
+				f.createEl("br");
+				f.createEl("br");
+				if (existingPlugin) {
+					f.appendText("Installing it will overwrite the installed plugin ");
+					f.createEl("strong", { text: existingPlugin.name });
+					f.appendText(".");
+				} else {
+					f.appendText(
+						"It will be installed as a separate plugin, without the settings of the old one. The old one stays installed until you remove it.",
+					);
+				}
+				f.createEl("br");
+				f.createEl("br");
+				f.appendText("Do you want to install it anyway?");
+			}),
+		});
+	}
+
+	/**
+	 * Looks up the plugin id a release would install
+	 *
+	 * @param repositoryPath - repository path on GitHub
+	 * @param version - release tag or "latest"
+	 * @param tokenValue - token value from SecretStorage
+	 *
+	 * @returns the id, or null if the release has no usable manifest
+	 */
+	async getReleasePluginId(repositoryPath: string, version: string, tokenValue = ""): Promise<string | null> {
+		const { debuggingMode } = this.plugin.settings;
+		const isPrivate = await isPrivateRepo(repositoryPath, debuggingMode, tokenValue);
+		const release = await grabReleaseFromRepository(repositoryPath, version, true, debuggingMode, isPrivate, tokenValue);
+		if (!release) return null;
+		const manifest = await grabReleaseFileFromRepository(release, "manifest.json", debuggingMode, isPrivate, tokenValue);
+		const id: unknown = manifest ? (JSON.parse(manifest) as Partial<PluginManifest>).id : null;
+		return typeof id === "string" ? id : null;
 	}
 
 	/**

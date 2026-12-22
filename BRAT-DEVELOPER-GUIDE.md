@@ -130,6 +130,7 @@ Use this list to manage repositories you added through the command **"add a beta
 - Plugins that track the latest release receive beta versions (releases marked as pre-release on GitHub) by default. To skip those, turn on **Only use stable plugin releases** for all plugins, or set the **Release type** of a single plugin with its **edit** button.
 - If you switch to stable releases while a newer beta is installed, BRAT keeps the beta until a newer stable release is available.
 - Click the red **X** button next to a plugin to remove it from BRAT tracking.
+- BRAT remembers the plugin id each repository installs. If a later release uses another id, BRAT does not update the plugin and tells you. To install it anyway, use the **edit** button and confirm the new id.
 
 ### Beta theme list
 

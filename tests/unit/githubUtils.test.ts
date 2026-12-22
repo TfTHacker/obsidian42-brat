@@ -4,6 +4,7 @@ import {
 	__makeResponse,
 	__registerRequestUrlHandler,
 	__resetRequestUrl,
+	type RequestUrlParam,
 } from "obsidian";
 import {
 	checksumForString,
@@ -176,6 +177,129 @@ test("fetchReleaseVersions returns null for a non-array payload", async () => {
 	);
 	const versions = await fetchReleaseVersions("o/r", false);
 	assert.equal(versions, null);
+});
+
+test("fetchReleaseVersions requests the next page until fewer than 100 releases are returned", async () => {
+	__resetRequestUrl();
+	const requested: string[] = [];
+	__registerRequestUrlHandler(
+		(u: string) => u.includes("/repos/o/r/releases"),
+		(options: RequestUrlParam) => {
+			requested.push(options.url);
+			const page = new URL(options.url).searchParams.get("page");
+			if (page === "1") {
+				return __makeResponse(
+					200,
+					Array.from({ length: 100 }, (_, index) => ({
+						tag_name: `1.${index}.0`,
+						prerelease: false,
+					})),
+				);
+			}
+			return __makeResponse(200, [{ tag_name: "0.9.0", prerelease: false }]);
+		},
+	);
+	const versions = await fetchReleaseVersions("o/r", false);
+	assert.equal(versions?.length, 101);
+	assert.equal(versions?.[100]?.version, "0.9.0");
+	assert.deepEqual(
+		requested.map((url) => new URL(url).searchParams.get("page")),
+		["1", "2"],
+	);
+	assert.ok(requested.every((url) => url.includes("per_page=100")));
+});
+
+test("fetchReleaseVersions requests page 2 when exactly 100 releases are returned", async () => {
+	__resetRequestUrl();
+	const requested: string[] = [];
+	__registerRequestUrlHandler(
+		(u: string) => u.includes("/repos/o/r/releases"),
+		(options: RequestUrlParam) => {
+			requested.push(options.url);
+			const page = new URL(options.url).searchParams.get("page");
+			if (page === "1") {
+				return __makeResponse(
+					200,
+					Array.from({ length: 100 }, (_, index) => ({
+						tag_name: `1.${index}.0`,
+						prerelease: false,
+					})),
+				);
+			}
+			return __makeResponse(200, []);
+		},
+	);
+	const versions = await fetchReleaseVersions("o/r", false);
+	assert.equal(versions?.length, 100);
+	assert.equal(requested.length, 2);
+});
+
+test("fetchReleaseVersions keeps earlier pages when a later page fails", async () => {
+	__resetRequestUrl();
+	const originalError = console.error;
+	const errors: unknown[][] = [];
+	console.error = (...args: unknown[]) => errors.push(args);
+	try {
+		__registerRequestUrlHandler(
+			(u: string) => u.includes("/repos/o/r/releases"),
+			(options: RequestUrlParam) => {
+				const page = new URL(options.url).searchParams.get("page");
+				if (page === "1") {
+					return __makeResponse(
+						200,
+						Array.from({ length: 100 }, (_, index) => ({
+							tag_name: `1.${index}.0`,
+							prerelease: false,
+						})),
+					);
+				}
+				throw new Error("page 2 unavailable");
+			},
+		);
+		const versions = await fetchReleaseVersions("o/r", false);
+		assert.equal(versions?.length, 100);
+		assert.ok(errors.some((args) => String(args[0]).includes("could not load all releases")));
+	} finally {
+		console.error = originalError;
+	}
+});
+
+test("fetchReleaseVersions rethrows a first-page failure", async () => {
+	__resetRequestUrl();
+	const originalError = console.error;
+	console.error = () => {};
+	try {
+		__registerRequestUrlHandler(
+			(u: string) => u.includes("/repos/o/r/releases"),
+			() => {
+				throw new Error("page 1 unavailable");
+			},
+		);
+		await assert.rejects(fetchReleaseVersions("o/r", false), /page 1 unavailable/);
+	} finally {
+		console.error = originalError;
+	}
+});
+
+test("fetchReleaseVersions stops after ten pages", async () => {
+	__resetRequestUrl();
+	const requested: string[] = [];
+	__registerRequestUrlHandler(
+		(u: string) => u.includes("/repos/o/r/releases"),
+		(options: RequestUrlParam) => {
+			requested.push(options.url);
+			return __makeResponse(
+				200,
+				Array.from({ length: 100 }, (_, index) => ({
+					tag_name: `1.${index}.0`,
+					prerelease: false,
+				})),
+			);
+		},
+	);
+	const versions = await fetchReleaseVersions("o/r", false);
+	assert.equal(versions?.length, 1000);
+	assert.equal(requested.length, 10);
 });
 
 test("validateGitHubToken rejects an invalid prefix without a network call", async () => {

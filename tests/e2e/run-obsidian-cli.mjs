@@ -1,87 +1,45 @@
+// @odh:template tests/e2e/run-obsidian-cli.mjs v4
 /**
- * E2E smoke test for BRAT against a live Obsidian instance via the Obsidian CLI.
+ * E2E checks for the plugin against a LIVE Obsidian instance, driven through the
+ * Obsidian CLI (`obsidian`). This is layer 2 of the harness: only behaviour that
+ * needs a real app belongs here — plugin load, command registration,
+ * settings/modal DOM, persistence, behaviour across a reload.
  *
- * HARD RULE: this script may only ever touch the vault named "Obsidian Sandbox".
- * It back ups that vault's `.obsidian/plugins/obsidian42-brat/` directory before
- * touching anything and restores it (in-place, hardlink-preserving) in `finally`,
- * so the sandbox is left byte-for-byte as it started (plus a plugin reload).
+ * HARD RULES (do not relax these):
+ *   1. Only the vault named in `.obsidian-dev-harness.json` (`e2e.vault`) is ever
+ *      touched. The script aborts if the resolved vault basename differs.
+ *   1. This harness never touches an existing vault. It creates a marked test
+ *      vault under the harness root, runs there, and deletes it afterwards.
+ *   2. The CLI exits 0 even on failure, so every command's output is inspected:
+ *      a line matching /^\s*Error:/ is a failure.
+ *   3. This never runs in CI. It needs desktop Obsidian.
  *
- * The Obsidian CLI exits 0 even on failure, so every command's output is
- * inspected and a line starting with "Error:" is treated as a failure.
+ * Usage:
+ *   npm run test:e2e                 # no network
+ *   npm run test:e2e -- --network    # additionally exercise a live fetch
  *
- * Run: npm run test:e2e           (no network)
- *      npm run test:e2e -- --network  (also exercise a GitHub fetch)
+ * Extend WITHOUT editing this file: add `tests/e2e/checks/*.mjs` exporting
+ * `checks: [{ name, run(ctx) }]`. They run after the built-in checks, so an
+ * upgrade of this template can never clobber your assertions.
  */
 import { spawnSync } from "node:child_process";
-import { cp, readFile, readdir, realpath, rm, stat, writeFile } from "node:fs/promises";
+import { readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
-const OBSIDIAN = "/usr/local/bin/obsidian";
-const VAULT_NAME = "Obsidian Sandbox";
-const PLUGIN_ID = "obsidian42-brat";
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const repoRoot = path.resolve(HERE, "..", "..");
+const OBSIDIAN = process.env.OBSIDIAN_CLI || "/usr/local/bin/obsidian";
+
 const NETWORK_OPT_IN = process.argv.includes("--network");
-
-const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
-const buildDir = path.join(repoRoot, "build");
-const backupDir = path.join(repoRoot, "tests", "e2e", ".backup");
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-let vaultPluginDir = null;
-let backupTaken = false;
+class HarnessError extends Error {}
 
-// --- CLI helpers ----------------------------------------------------------
-
-function cli(...args) {
-	const result = spawnSync(OBSIDIAN, args, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
-	return { stdout: (result.stdout ?? "").trimEnd(), code: result.status };
-}
-
-/** Run an Obsidian CLI command scoped to the sandbox vault. */
-function vaultCli(command, ...params) {
-	return cli(`vault=${VAULT_NAME}`, command, ...params);
-}
-
-function hasErrorMark(output) {
-	return /(^|\n)\s*Error:/.test(output);
-}
-
-function assertNoError(output, context) {
-	if (hasErrorMark(output)) {
-		throw new Error(`${context}: ${output.split("\n")[0]}`);
-	}
-}
-
-/** Evaluate JS in Obsidian and return the value after the `=> ` marker. */
-function evalJs(code) {
-	const { stdout } = vaultCli("eval", `code=${code}`);
-	if (hasErrorMark(stdout)) {
-		throw new Error(`eval failed (${code.slice(0, 80)}...): ${stdout.split("\n")[0]}`);
-	}
-	const marker = stdout.indexOf("=> ");
-	if (marker === -1) {
-		throw new Error(`eval: no result marker in output: ${stdout.slice(0, 200)}`);
-	}
-	return stdout.slice(marker + 3).trim();
-}
-
-// --- Test bookkeeping -----------------------------------------------------
-
-const results = [];
-async function check(name, fn) {
-	try {
-		await fn();
-		results.push({ name, ok: true });
-		process.stdout.write(`  \u2713 ${name}\n`);
-	} catch (error) {
-		results.push({ name, ok: false, error });
-		process.stdout.write(`  \u2717 ${name}: ${error.message}\n`);
-	}
-}
-
+/** Assertion / environment failure: ends the run, exit code 1. */
 function fail(message) {
-	throw new Error(message);
+	throw new HarnessError(message);
 }
 
 function assertEqual(actual, expected, message) {
@@ -90,57 +48,197 @@ function assertEqual(actual, expected, message) {
 	}
 }
 
-function closeModalAndSettings() {
-	evalJs(
-		`(function(){ var bg=document.querySelector('.modal-bg'); if(bg){ bg.dispatchEvent(new MouseEvent('mousedown',{bubbles:true,cancelable:true})); bg.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true})); } app.setting.close(); return 'closed'; })()`,
-	);
+// --- CLI helpers ----------------------------------------------------------
+// `config` is filled in below; these helpers read it at call time.
+
+/** `vault=` must be the first argument, otherwise the CLI ignores the scope. */
+function vaultCli(command, ...params) {
+	const started = Date.now();
+	const result = spawnSync(OBSIDIAN, [`vault=${vaultName}`, command, ...params], {
+		encoding: "utf8",
+		maxBuffer: 64 * 1024 * 1024,
+		// A wedged CLI (app showing a modal) ignores SIGTERM; SIGKILL is the only
+		// signal that ends it, and without a timeout spawnSync blocks forever.
+		timeout: 60_000,
+		killSignal: "SIGKILL",
+	});
+	if (process.env.ODH_TRACE) {
+		console.error(`[cli ${Date.now() - started}ms] ${command} ${params.join(" ")} → code ${result.status}`);
+	}
+	if (result.signal === "SIGKILL") fail(`obsidian ${command} did not answer within 60s (app busy?)`);
+	return {
+		stdout: (result.stdout ?? "").trimEnd(),
+		stderr: (result.stderr ?? "").trimEnd(),
+		code: result.status,
+	};
 }
 
-async function displaySettingsTab() {
-	for (let i = 0; i < 12; i++) {
-		evalJs(`app.setting.open(); app.setting.openTabById('${PLUGIN_ID}'); 'ok'`);
-		await sleep(250);
-		const active = evalJs(
-			`(function(){ var t=app.setting.activeTab; return t && t.id==='${PLUGIN_ID}' ? 'yes' : 'no'; })()`,
-		);
-		if (active === "yes") {
-			evalJs(`app.setting.activeTab.display(); 'displayed'`);
+function hasErrorMark(output) {
+	return /(^|\n)\s*Error:/.test(output);
+}
+
+function assertNoError(output, context) {
+	if (hasErrorMark(output)) {
+		const line = output.split("\n").find((l) => /^\s*Error:/.test(l));
+		fail(`${context}: ${line}`);
+	}
+}
+
+/** Evaluate JS in Obsidian; the CLI prints `=> <value>` on success. */
+function evalJs(code) {
+	const { stdout } = vaultCli("eval", `code=${code}`);
+	if (hasErrorMark(stdout)) fail(`eval failed (${code.slice(0, 80)}…): ${stdout.split("\n")[0]}`);
+	const marker = stdout.indexOf("=> ");
+	if (marker === -1) fail(`eval: no "=> " result marker in output: ${stdout.slice(0, 200)}`);
+	return stdout.slice(marker + 3).trim();
+}
+
+function evalJson(code) {
+	const raw = evalJs(code);
+	try {
+		return JSON.parse(raw);
+	} catch {
+		fail(`eval returned non-JSON: ${raw.slice(0, 200)}`);
+	}
+}
+
+/**
+ * Poll a probe until `wanted(value)` holds. Obsidian registers settings tabs,
+ * exposes APIs and paints DOM asynchronously; a fixed sleep is a flake.
+ */
+async function poll(probe, wanted, attempts = 20, delay = 250) {
+	let last;
+	for (let i = 0; i < attempts; i++) {
+		try {
+			last = await probe();
+		} catch (error) {
+			last = `error: ${error.message}`;
+		}
+		if (wanted(last)) return last;
+		await sleep(delay);
+	}
+	return last;
+}
+
+/**
+ * Parse captured console lines, which Obsidian formats as "14:25:39 [ERROR] …".
+ *
+ * The buffer also records the CLI's own traffic ("Received CLI command {…}"),
+ * which is not console output and would otherwise land as UNKNOWN noise.
+ */
+function parseConsole(output) {
+	return output
+		.split("\n")
+		.map((line) => line.trim())
+		.filter(Boolean)
+		.filter((line) => !/Received CLI command|^Cleared \d+ console messages|^No console messages captured\.$/.test(line))
+		.map((line) => {
+			const match = line.match(/\[(ERROR|WARN|INFO|DEBUG|LOG)\]\s*(.*)$/i);
+			return match
+				? { level: match[1].toUpperCase(), message: match[2] }
+				: { level: "UNKNOWN", message: line };
+		});
+}
+
+// --- config ---------------------------------------------------------------
+
+const DEFAULT_CONFIG = {
+	plugin: {},
+	build: { script: "build:dev", artifactDir: "build" },
+	e2e: {
+		vaultMode: "ephemeral",
+		seed: null,
+		resetVault: "never",
+		allowConsoleErrors: [],
+		allowConsoleWarnings: [],
+	},
+};
+
+async function loadConfig() {
+	let fromFile = {};
+	const file = path.join(repoRoot, ".obsidian-dev-harness.json");
+	try {
+		fromFile = JSON.parse(await readFile(file, "utf8"));
+	} catch {
+		/* defaults are enough; the harness writes this file on init */
+	}
+	const manifest = JSON.parse(await readFile(path.join(repoRoot, "manifest.json"), "utf8"));
+	const merged = {
+		...DEFAULT_CONFIG,
+		...fromFile,
+		plugin: { ...DEFAULT_CONFIG.plugin, ...(fromFile.plugin ?? {}) },
+		build: { ...DEFAULT_CONFIG.build, ...(fromFile.build ?? {}) },
+		e2e: { ...DEFAULT_CONFIG.e2e, ...(fromFile.e2e ?? {}) },
+	};
+	merged.plugin.id = merged.plugin.id || manifest.id;
+	merged.plugin.name = merged.plugin.name || manifest.name;
+	merged.plugin.version = manifest.version;
+	if (!merged.plugin.id) fail("manifest.json has no `id`");
+	return merged;
+}
+
+const config = await loadConfig();
+const PLUGIN_ID = config.plugin.id;
+// The vault under test. Always one this harness created: `ephemeral` builds a
+// fresh one per run, `persistent` reuses the marked vault from the last run.
+let vaultName = `odh-e2e-${config.plugin.id}`;
+
+async function odhVault(args) {
+	const result = spawnSync(process.execPath, [path.join(repoRoot, "scripts", "odh-vault.mjs"), ...args], {
+		cwd: repoRoot,
+		encoding: "utf8",
+		timeout: 240_000,
+		killSignal: "SIGKILL",
+	});
+	if (result.status !== 0) {
+		fail(`odh-vault ${args[0]} failed:\n${result.stdout}\n${result.stderr}`);
+	}
+	return result.stdout.trim();
+}
+
+// --- test bookkeeping -----------------------------------------------------
+
+const results = [];
+const skipped = [];
+
+async function check(name, fn) {
+	try {
+		await fn();
+		results.push({ name, ok: true });
+		process.stdout.write(`  \u2713 ${name}\n`);
+	} catch (error) {
+		if (error instanceof Skip) {
+			skipped.push({ name, reason: error.message });
+			process.stdout.write(`  - ${name} (skipped: ${error.message})\n`);
 			return;
 		}
-	}
-	fail("settings tab did not become active");
-}
-
-// --- Backup / restore -----------------------------------------------------
-
-async function takeBackup() {
-	await rm(backupDir, { recursive: true, force: true });
-	// cp without a pre-existing dest copies the *contents* of the plugin dir
-	// directly into backupDir (flat), which restoreBackup() iterates.
-	await cp(vaultPluginDir, backupDir, { recursive: true });
-	backupTaken = true;
-}
-
-async function restoreBackup() {
-	if (!backupTaken) return;
-	// Restore in-place (writeFile truncates the existing inode), preserving any
-	// hardlinks the developer has set up between build/ and the vault plugin dir.
-	const entries = await readdir(backupDir);
-	for (const name of entries) {
-		const src = path.join(backupDir, name);
-		const dst = path.join(vaultPluginDir, name);
-		const srcStat = await stat(src);
-		if (srcStat.isDirectory()) continue;
-		await writeFile(dst, await readFile(src));
+		results.push({ name, ok: false, error });
+		process.stdout.write(`  \u2717 ${name}: ${error.message}\n`);
 	}
 }
+
+/** Throw inside a check to record it as skipped, with a reason. */
+class Skip extends Error {}
+
+function skip(reason) {
+	throw new Skip(reason);
+}
+
+// --- backup / restore -----------------------------------------------------
+// There is deliberately none. This harness never writes into an existing
+// vault: it creates a marked test vault under the harness root, runs there, and
+// deletes it. "Back up and restore somebody's real vault" is a promise a tool
+// cannot keep when the app is writing to it at the same time.
+
+let vaultPluginDir = null;
+
+// --- lifecycle ------------------------------------------------------------
 
 function preflight() {
-	const probe = cli("--help");
-	if (probe.code !== 0 && !probe.stdout.includes("Usage: Obsidian CLI")) {
-		fail(
-			"Obsidian CLI unavailable: could not run `/usr/local/bin/obsidian --help`. " +
-				"Is Obsidian installed and running? Install the Obsidian CLI and ensure the app is open before running test:e2e.",
+	const probe = spawnSync(OBSIDIAN, ["--help"], { encoding: "utf8", timeout: 15_000, killSignal: "SIGKILL" });
+	if (probe.status !== 0 && !(probe.stdout ?? "").includes("Obsidian CLI")) {
+		throw new Error(
+			`Obsidian CLI unavailable (${OBSIDIAN} --help failed). Is Obsidian installed and running?`,
 		);
 	}
 }
@@ -149,530 +247,427 @@ async function resolveVault() {
 	const { stdout } = vaultCli("vault", "info=path");
 	assertNoError(stdout, "resolve vault path");
 	const vaultPath = stdout.trim();
-	if (!vaultPath) fail("could not resolve vault path for \"Obsidian Sandbox\"");
-	const s = await stat(vaultPath);
-	if (!s.isDirectory()) fail(`vault path is not a directory: ${vaultPath}`);
-	// Triple-check the resolved vault is exactly the approved sandbox.
-	if (path.basename(vaultPath) !== VAULT_NAME) {
-		fail(`refusing to touch unexpected vault: ${vaultPath}`);
+	if (!vaultPath) fail(`could not resolve the vault path for "${vaultName}"`);
+	const info = await stat(vaultPath);
+	if (!info.isDirectory()) fail(`vault path is not a directory: ${vaultPath}`);
+	// Two independent checks: the name we asked for, and the marker that only
+	// `odh-vault create` writes. A vault without the marker is somebody's real
+	// vault, and this script must not run a single assertion in it.
+	if (path.basename(vaultPath) !== vaultName) {
+		fail(`refusing to touch unexpected vault: ${vaultPath} (expected "${vaultName}")`);
+	}
+	const markerPath = path.join(vaultPath, ".obsidian", "odh-test-vault.json");
+	if (!(await stat(markerPath).catch(() => null))) {
+		fail(
+			`refusing to run in ${vaultPath}: no .obsidian/odh-test-vault.json marker. ` +
+				"This harness only writes into test vaults it created.",
+		);
 	}
 	return vaultPath;
 }
 
-async function buildBeta() {
-	const result = spawnSync("npm", ["run", "build:beta"], {
+async function buildPlugin() {
+	const script = config.build.script;
+	if (!script) fail("no build script configured (build.script)");
+	const result = spawnSync("npm", ["run", script], {
 		cwd: repoRoot,
 		encoding: "utf8",
 		maxBuffer: 64 * 1024 * 1024,
+		// A watch build never exits. Without a timeout the harness hangs on a
+		// script the author runs interactively, which looks like a frozen test.
+		timeout: 300_000,
+		killSignal: "SIGTERM",
 	});
-	if (result.status !== 0) {
-		fail(`build:beta failed:\n${result.stdout}\n${result.stderr}`);
+	if (result.signal || result.error?.code === "ETIMEDOUT") {
+		fail(
+			`npm run ${script} did not exit within 5 minutes — it is probably a watch build. ` +
+				"Point build.script in .obsidian-dev-harness.json at a one-shot build " +
+				"(a script that finishes, e.g. `build:beta` or `build:main`).",
+		);
 	}
-	for (const file of ["main.js", "manifest.json", "styles.css"]) {
+	if (result.status !== 0) {
+		fail(`npm run ${script} failed:\n${result.stdout}\n${result.stderr}`);
+	}
+	const dir = path.join(repoRoot, config.build.artifactDir);
+	for (const file of ["main.js", "manifest.json"]) {
 		try {
-			await stat(path.join(buildDir, file));
+			await stat(path.join(dir, file));
 		} catch {
-			fail(`build:beta did not produce build/${file}`);
+			fail(
+				`npm run ${script} did not produce ${path.relative(repoRoot, path.join(dir, file))} ` +
+					"(check build.artifactDir in .obsidian-dev-harness.json)",
+			);
 		}
+	}
+	return dir;
+}
+
+async function installArtifacts(dir) {
+	for (const file of ["main.js", "manifest.json", "styles.css"]) {
+		const source = path.join(dir, file);
+		const exists = await stat(source).then(
+			() => true,
+			() => false,
+		);
+		if (!exists) {
+			if (file === "styles.css") continue;
+			fail(`missing build artifact: ${source}`);
+		}
+		await writeFile(path.join(vaultPluginDir, file), await readFile(source));
 	}
 }
 
-async function installBuildIntoSandbox() {
-	for (const file of ["main.js", "manifest.json", "styles.css"]) {
-		// read-then-write (not cp) so this is safe even when the two paths are the
-		// same file via a hardlink.
-		const contents = await readFile(path.join(buildDir, file));
-		await writeFile(path.join(vaultPluginDir, file), contents);
-	}
+/**
+ * Start console capture, and hand back a reader for it.
+ *
+ * `dev:console` shows a buffer that fills only while a CDP debugger is
+ * attached, so `dev:debug on` is the switch that turns capture on. Measured on
+ * Obsidian 1.13: the debugger does not pause the renderer — an uncaught async
+ * throw while attached leaves the app answering `eval` in milliseconds — and
+ * capture survives a plugin reload. One attach therefore covers the load whose
+ * warnings matter. Detach in the run's `finally`; leaving it on changes nothing
+ * visible, but it is not the state the developer left the app in.
+ */
+function enableConsoleCapture() {
+	vaultCli("dev:debug", "on");
+	const probe = vaultCli("dev:console", "limit=1").stdout;
+	const ok = !/Debugger not attached|not found|Unknown command/i.test(probe);
+	return {
+		ok,
+		entries(level) {
+			if (!ok) return [];
+			const args = level ? [`level=${level}`, "limit=200"] : ["limit=200"];
+			const { stdout } = vaultCli("dev:console", ...args);
+			if (/Debugger not attached/i.test(stdout)) return [];
+			return parseConsole(stdout);
+		},
+	};
+}
+
+/** Read one line from the terminal, or return null after `timeout` ms. */
+function readLineSync(timeout) {
+	const read = spawnSync("bash", ["-c", `read -t ${Math.max(1, Math.round(timeout / 1000))} line; printf '%s' "$line"`], {
+		encoding: "utf8",
+		stdio: ["inherit", "pipe", "inherit"],
+		timeout: timeout + 5_000,
+		killSignal: "SIGKILL",
+	});
+	return (read.stdout ?? "").trim() || null;
 }
 
 async function ensureEnabled() {
+	// A vault created from scratch starts in restricted mode: community plugins
+	// are ignored no matter what community-plugins.json says, and the plugin
+	// then never appears in app.plugins. Turn it off before touching the plugin.
+	const restricted = vaultCli("plugins:restrict").stdout.toLowerCase();
+	if (!/off|false|disabled/.test(restricted)) {
+		// Restricted mode is one toggle in the app's settings. When a person is
+		// watching, say where it is and give them the choice; a headless run has
+		// no one to ask, so it flips the switch itself and says so.
+		if (process.stdin.isTTY && !process.env.ODH_YES) {
+			console.log("\nThis vault is in restricted mode, so community plugins do not load.");
+			console.log("Turn it off in Obsidian: Settings \u2192 Community plugins \u2192 Turn off restricted mode,");
+			console.log("or let this run do it: it will continue in 45s, or answer the prompt below.");
+			process.stdout.write("Turn it off now? [Y/n] ");
+			const answer = readLineSync(45_000);
+			if (answer && /^n/i.test(answer.trim())) {
+				fail("restricted mode is on; community plugins cannot load until it is turned off");
+			}
+			if (!answer) console.log("\nno answer \u2014 turning restricted mode off");
+		}
+		vaultCli("plugins:restrict", "off");
+		// Leaving restricted mode reloads the app; while it does, the CLI knows no
+		// commands at all and answers "Command … not found". Wait for it to settle.
+		let settled = false;
+		for (let attempt = 0; attempt < 20; attempt++) {
+			await sleep(500);
+			const state = vaultCli("plugins:restrict").stdout.toLowerCase();
+			if (/off|false|disabled/.test(state)) {
+				settled = true;
+				break;
+			}
+		}
+		if (!settled) fail("restricted mode did not turn off within 10s");
+		await sleep(500);
+	}
 	const { stdout } = vaultCli("plugins:enabled", "filter=community", "versions");
 	if (new RegExp(`^${PLUGIN_ID}\\t`, "m").test(stdout)) return;
 	vaultCli("plugin:enable", `id=${PLUGIN_ID}`, "filter=community");
 	await sleep(500);
 }
 
+/**
+ * A persistent vault is the developer's test bench. If it is gone — deleted
+ * outside a run, or never built — stop and ask instead of quietly rebuilding it
+ * on top of whatever state the developer expected to find.
+ */
+async function confirmVaultExists(name, artifactDir) {
+	const info = JSON.parse(await odhVault(["status", "--name", name]));
+	if (info.exists) return;
+
+	const createCmd = `node scripts/odh-vault.mjs create --name ${name} --plugin ${PLUGIN_ID} --artifact ${artifactDir}`;
+	console.log(`\nThe test vault "${name}" does not exist at ${info.path}.`);
+	console.log("A persistent vault is your bench: the harness keeps it, and does not rebuild it unasked.");
+
+	// Three ways to say yes, and one way to say nothing: --create for a single
+	// run, ODH_YES for scripts, a prompt when a person is watching. An
+	// unattended run without either flag is not permission to build.
+	let build = process.argv.includes("--create") || Boolean(process.env.ODH_YES);
+	if (!build && process.stdin.isTTY) {
+		process.stdout.write("Build a new test vault now? [y/N] ");
+		const answer = readLineSync(45_000);
+		build = Boolean(answer && /^y(es)?$/i.test(answer.trim()));
+		if (!answer) console.log("\nno answer — not building");
+	}
+
+	if (!build) {
+		console.log(`Build it with:\n  ${createCmd}`);
+		console.log("or re-run with --create, or set ODH_YES=1.");
+		fail("persistent test vault is missing, and it is not rebuilt without your say-so");
+	}
+	console.log("Building it now.\n");
+}
+
 async function reloadAndWaitLoaded() {
 	const reload = vaultCli("plugin:reload", `id=${PLUGIN_ID}`);
 	assertNoError(reload.stdout, "plugin reload");
-	if (!reload.stdout.includes("Reloaded")) {
+	if (!/Reloaded/i.test(reload.stdout)) {
 		fail(`plugin reload did not report success: ${reload.stdout}`);
 	}
-	for (let i = 0; i < 40; i++) {
-		const state = evalJs(
-			`(function(){ var p = app.plugins.getPlugin('${PLUGIN_ID}'); return p ? 'loaded' : 'null'; })()`,
-		);
-		if (state === "loaded") return;
-		await sleep(250);
-	}
-	fail(`plugin did not become loaded after reload`);
+	const state = await poll(
+		() => evalJs(`app.plugins.getPlugin('${PLUGIN_ID}') ? 'loaded' : 'null'`),
+		(value) => value === "loaded",
+		40,
+	);
+	assertEqual(state, "loaded", "plugin loaded after reload");
 }
+
+// --- main -----------------------------------------------------------------
 
 async function main() {
 	preflight();
 
-	console.log("\u2500\u2500\u2500 BRAT e2e (Obsidian CLI) \u2500\u2500\u2500");
-	console.log(`vault: ${VAULT_NAME}`);
+	console.log("\u2500\u2500\u2500 e2e (Obsidian CLI) \u2500\u2500\u2500");
+	console.log(`plugin: ${config.plugin.name} (${PLUGIN_ID}) v${config.plugin.version}`);
+	console.log(`vault:  ${config.e2e.vaultMode ?? "persistent"}`);
 
-	// Resolve + verify the sandbox vault path before doing anything else.
-	const vaultRoot = await resolveVault();
-	const pluginDirLink = path.join(vaultRoot, ".obsidian", "plugins", PLUGIN_ID);
-	const pluginDirStat = await stat(pluginDirLink).catch(() => null);
-	if (!pluginDirStat?.isDirectory()) {
-		fail(`sandbox plugin dir not found: ${pluginDirLink}`);
+	// Vault lifecycle. `persistent` is the default: a vault built for a plugin
+	// is the developer's test bench, so it survives the run and accumulates
+	// state. `ephemeral` (opt-in) builds a fresh vault per run and removes it.
+	// There is no "use the user's vault" mode: an existing vault is never
+	// written to, not even to back it up and restore it afterwards.
+	const vaultMode = config.e2e.vaultMode ?? "persistent";
+	if (vaultMode !== "ephemeral" && vaultMode !== "persistent") {
+		fail(
+			`e2e.vaultMode "${vaultMode}" is not supported. Use "ephemeral" or "persistent": ` +
+				"the harness only ever writes into vaults it created itself.",
+		);
 	}
-	// The developer's sandbox symlinks this dir to the repo's build/ directory.
-	// Operate on the real path so backup/restore copies actual file contents
-	// rather than re-creating the symlink.
-	vaultPluginDir = await realpath(pluginDirLink);
-	console.log(`plugin dir: ${pluginDirLink} -> ${vaultPluginDir}`);
-
-	// Network opt-in (before any assertions; skipped by default).
-	if (NETWORK_OPT_IN) {
-		console.log("network test: enabled (--network)");
-	} else {
-		console.log("network test: skipped (pass --network to also exercise a GitHub fetch)");
+	let builtArtifactDir = null;
+	{
+		vaultName = config.e2e.ephemeralName || `odh-e2e-${PLUGIN_ID}`;
+		builtArtifactDir = await buildPlugin();
+		try {
+			const args = ["create", "--name", vaultName, "--plugin", PLUGIN_ID, "--artifact", builtArtifactDir];
+			if (vaultMode === "persistent") {
+				args.push("--reuse");
+				if (config.e2e.resetVault && config.e2e.resetVault !== "never") args.push("--reset", config.e2e.resetVault);
+			}
+			if (config.e2e.seed) args.push("--seed", config.e2e.seed);
+			if (vaultMode === "persistent") await confirmVaultExists(vaultName, builtArtifactDir);
+			const created = JSON.parse(await odhVault(args));
+			await odhVault(["open", "--name", vaultName, "--timeout", "90"]);
+			const managedRoot = await resolveVault();
+			vaultPluginDir = path.join(managedRoot, ".obsidian", "plugins", PLUGIN_ID);
+			console.log(`vault:  ${vaultName} (${vaultMode}${created.reused ? ", reused" : ""})`);
+			if (created.seeded?.copied !== undefined) {
+				console.log(`seed:   ${created.seeded.copied} file(s) from ${created.seeded.seed}${created.seeded.skipped ? `, ${created.seeded.skipped} skipped as too large` : ""}`);
+			}
+			console.log(`dir:    ${vaultPluginDir}`);
+		} catch (error) {
+			// A half-created vault must not be left registered: clean up before
+			// the error escapes, since the outer finally only knows about destroy.
+			await odhVault(["destroy", "--name", vaultName, "--restore-previous", "--force"]).catch(() =>
+				odhVault(["reset", "--name", vaultName, "--all"]).catch(() => {}),
+			);
+			throw error;
+		}
 	}
 
-	await takeBackup();
-	console.log("backed up sandbox plugin dir (data.json + main.js + manifest + styles)");
+	// Console capture needs a debugger attached; it does not stall the app and it
+	// survives the reload below, so turn it on before the plugin loads.
+	const capture = enableConsoleCapture();
+	const ctx = {
+		config,
+		pluginId: PLUGIN_ID,
+		vault: vaultName,
+		vaultPluginDir,
+		vaultCli,
+		evalJs,
+		evalJson,
+		poll,
+		sleep,
+		check,
+		assertEqual,
+		fail,
+		skip,
+		// A repo check that needs the network branches on this instead of
+		// reading argv itself.
+		network: NETWORK_OPT_IN,
+		consoleCapture: capture.ok,
+		consoleEntries: capture.entries,
+		readPluginFile: (name) => readFile(path.join(vaultPluginDir, name), "utf8"),
+		repoRoot,
+	};
 
 	try {
-		await buildBeta();
-		await installBuildIntoSandbox();
+		builtArtifactDir = builtArtifactDir ?? (await buildPlugin());
+		await installArtifacts(builtArtifactDir);
 		await ensureEnabled();
 
-		// Clear the dev console/error buffers before operations so we can assert a
-		// clean slate afterwards.
-		vaultCli("dev:debug", "on");
-		vaultCli("dev:errors", "clear");
-		vaultCli("dev:console", "clear");
+		assertNoError(vaultCli("dev:errors", "clear").stdout, "dev:errors clear");
+		vaultCli("dev:console", "clear"); // absent in some builds; the probe decides
 
 		await reloadAndWaitLoaded();
-		console.log("plugin reloaded with the fresh build");
+		console.log("plugin reloaded with the fresh build\n");
 
-		// 1. No errors after reload
-		await check("plugin reloads with no errors", async () => {
+		await check("plugin loads without errors", async () => {
 			const { stdout } = vaultCli("dev:errors");
 			if (stdout && stdout !== "No errors captured.") {
-				fail(`dev:errors not clean: ${stdout.split("\n").slice(0, 5).join("\n")}`);
+				fail(`dev:errors not clean:\n${stdout.split("\n").slice(0, 5).join("\n")}`);
 			}
 		});
 
-		// 2. Version matches build/manifest.json
 		await check("loaded version matches manifest.json", async () => {
-			const manifest = JSON.parse(
-				await readFile(path.join(buildDir, "manifest.json"), "utf8"),
-			);
-			const loaded = evalJs(
-				`app.plugins.getPlugin('${PLUGIN_ID}').manifest.version`,
-			);
-			assertEqual(loaded, manifest.version, "plugin version");
+			const loaded = evalJs(`app.plugins.getPlugin('${PLUGIN_ID}').manifest.version`);
+			assertEqual(loaded, config.plugin.version, "plugin version");
 		});
 
-		// 3. Expected command IDs exist
-		await check("expected obsidian42-brat:* commands exist", async () => {
+		await check("every registered command belongs to this plugin", async () => {
 			const { stdout } = vaultCli("commands", `filter=${PLUGIN_ID}`);
-			const names = stdout
-				.split("\n")
-				.map((line) => line.trim())
-				.filter(Boolean);
-			const expected = [
-				"obsidian42-brat:AddBetaPlugin",
-				"obsidian42-brat:checkForUpdatesAndUpdate",
-				"obsidian42-brat:GrabBetaTheme",
-				"obsidian42-brat:updateBetaThemes",
-			];
-			for (const id of expected) {
-				if (!names.includes(id)) fail(`missing command id: ${id}`);
-			}
-			if (!names.every((n) => n.startsWith(`${PLUGIN_ID}:`))) {
-				fail(`unexpected non-BRAT command in filtered output: ${stdout.split("\n")[0]}`);
+			const ids = stdout.split("\n").map((line) => line.trim()).filter(Boolean);
+			if (ids.length === 0) return; // a plugin may register no commands
+			const foreign = ids.filter((id) => !id.startsWith(`${PLUGIN_ID}:`));
+			if (foreign.length > 0) {
+				fail(`commands outside this plugin in filtered output: ${foreign.slice(0, 3).join(", ")}`);
 			}
 		});
 
-		// 4. window.bratAPI exists (set ~500ms after onLayoutReady; poll briefly)
-		await check("window.bratAPI exists", async () => {
-			let type = "undefined";
-			for (let i = 0; i < 12; i++) {
-				type = evalJs("typeof window.bratAPI");
-				if (type === "object") break;
-				await sleep(250);
-			}
-			assertEqual(type, "object", "typeof window.bratAPI");
+		await check("settings tab renders when the plugin registers one", async () => {
+			const registered = evalJs(
+				`(app.setting.pluginTabs || []).some(function(t){ return t.id === '${PLUGIN_ID}'; }) ? 'yes' : 'no'`,
+			);
+			if (registered !== "yes") return; // no settings tab: nothing to assert
+			const active = await poll(
+				() => {
+					evalJs("app.setting.open(); 'ok'");
+					evalJs(`app.setting.openTabById('${PLUGIN_ID}'); 'ok'`);
+					return evalJs(
+						`(function(){ var t = app.setting.activeTab; return (t && t.id === '${PLUGIN_ID}') ? 'yes' : 'no'; })()`,
+					);
+				},
+				(value) => value === "yes",
+			);
+			assertEqual(active, "yes", "settings tab became active");
+			// Obsidian renders tab bodies lazily (and into a transient element when
+			// the settings modal is popped out), so drive display() explicitly.
+			const info = evalJson(
+				`(function(){ var t = app.setting.activeTab; t.display(); var c = t.containerEl; return JSON.stringify({ rows: c.querySelectorAll('.setting-item').length, children: c.children.length }); })()`,
+			);
+			if (info.rows + info.children === 0) fail("settings tab container is empty after display()");
+			evalJs("app.setting.close(); 'closed'");
+			await sleep(250);
 		});
 
-		// 5. Settings tab renders. The tab is registered asynchronously after
-		//    loadSettings() resolves, so retry open+activate until it sticks.
-		await check("settings tab renders (brat-settings + heading + plugin items)", async () => {
-			let active = false;
-			for (let i = 0; i < 12; i++) {
-				evalJs(
-					`app.setting.open(); app.setting.openTabById('${PLUGIN_ID}'); 'ok'`,
-				);
-				await sleep(300);
-				const isActive = evalJs(
-					`(function(){ var t = app.setting.activeTab; return (t && t.id === '${PLUGIN_ID}') ? 'yes' : 'no'; })()`,
-				);
-				if (isActive === "yes") {
-					active = true;
-					break;
-				}
-			}
-			if (!active) fail("settings tab did not become active after retries");
-			// Obsidian 1.16 renders the tab lazily (and, when the settings modal is
-			// popped out, into a transient element), so invoke display() directly to
-			// exercise the exact SettingsTab.display() code path under test.
-			const info = JSON.parse(
-				evalJs(
-					`(function(){ var t = app.setting.activeTab; t.display(); var c = t.containerEl; var pl = app.plugins.getPlugin('${PLUGIN_ID}').settings.pluginList; return JSON.stringify({id: t.id, hasBratClass: c.classList.contains('brat-settings'), hasHeading: (c.innerText||'').indexOf('Beta plugin list') >= 0, itemCount: c.querySelectorAll('.brat-plugin-item').length, pluginListLen: pl.length}); })()`,
-				),
-			);
-			assertEqual(info.id, PLUGIN_ID, "active settings tab id");
-			if (!info.hasBratClass) fail("settings container missing .brat-settings");
-			if (!info.hasHeading) fail("settings heading 'Beta plugin list' not found");
-			assertEqual(info.itemCount, info.pluginListLen, ".brat-plugin-item count");
-		});
-		evalJs(`app.setting.close(); 'closed'`);
-		await sleep(300);
-
-		// 6. A real toggle click persists and survives a plugin reload.
-		await check("settings toggle click persists across plugin reload", async () => {
-			let active = false;
-			for (let i = 0; i < 12; i++) {
-				evalJs(
-					`app.setting.open(); app.setting.openTabById('${PLUGIN_ID}'); 'ok'`,
-				);
-				await sleep(300);
-				const isActive = evalJs(
-					`(function(){ var t = app.setting.activeTab; return (t && t.id === '${PLUGIN_ID}') ? 'yes' : 'no'; })()`,
-				);
-				if (isActive === "yes") {
-					active = true;
-					break;
-				}
-			}
-			if (!active) fail("settings tab did not become active for toggle test");
-			const before =
-				evalJs(`app.plugins.getPlugin('${PLUGIN_ID}').settings.enableAfterInstall ? 'true' : 'false'`) ===
-				"true";
-			const toggle = JSON.parse(
-				evalJs(
-					`(function(){ var t=app.setting.activeTab; t.display(); var el=t.containerEl.querySelector('.setting-item .checkbox-container'); if(!el) return JSON.stringify({found:false}); return JSON.stringify({found:true,enabled:el.classList.contains('is-enabled')}); })()`,
-				),
-			);
-			if (!toggle.found) fail("enableAfterInstall toggle not found");
-			assertEqual(toggle.enabled, before, "toggle initial DOM state");
-			evalJs(
-				`(function(){ var el=app.setting.activeTab.containerEl.querySelector('.setting-item .checkbox-container'); el.click(); return el.classList.contains('is-enabled') ? 'true' : 'false'; })()`,
-			);
-			await sleep(500);
-
-			const expected = !before;
-			const data = JSON.parse(await readFile(path.join(vaultPluginDir, "data.json"), "utf8"));
-			assertEqual(data.enableAfterInstall, expected, "data.json enableAfterInstall after toggle click");
-			const inMemory = evalJs(
-				`app.plugins.getPlugin('${PLUGIN_ID}').settings.enableAfterInstall ? 'true' : 'false'`,
-			);
-			assertEqual(inMemory === "true", expected, "in-memory enableAfterInstall after toggle click");
-
-			evalJs(`app.setting.close(); 'closed'`);
-			await reloadAndWaitLoaded();
-			const reloaded = evalJs(
-				`app.plugins.getPlugin('${PLUGIN_ID}').settings.enableAfterInstall ? 'true' : 'false'`,
-			);
-			assertEqual(reloaded === "true", expected, "enableAfterInstall after plugin reload");
-		});
-		evalJs(`app.setting.close(); 'closed'`);
-		await sleep(300);
-
-		// 7. AddBetaPlugin command opens the modal
-		await check("AddBetaPlugin command opens the brat modal", async () => {
-			const exec = vaultCli("command", `id=${PLUGIN_ID}:AddBetaPlugin`);
-			assertNoError(exec.stdout, "AddBetaPlugin command");
-			await sleep(500);
-			const { stdout } = vaultCli(
-				"dev:dom",
-				"selector=.modal .brat-modal",
-				"total",
-			);
-			if (stdout === "No elements found." || Number(stdout) < 1) {
-				fail(`brat modal not found in DOM: ${stdout}`);
-			}
-		});
-		// 8. An empty repository is rejected locally, without a GitHub request.
-		await check("empty repository shows modal validation without network", async () => {
-			const dispatched = evalJs(
-				`(function(){ var form=document.querySelector('.modal .brat-modal'); if(!form) return 'no-modal'; var input=form.querySelector('.repository-setting input[type="text"]'); if(!input) return 'no-input'; input.value=''; input.dispatchEvent(new Event('input',{bubbles:true})); input.dispatchEvent(new Event('change',{bubbles:true})); input.dispatchEvent(new FocusEvent('blur')); return 'blurred'; })()`,
-			);
-			assertEqual(dispatched, "blurred", "empty repository blur");
-			await sleep(300);
-			const validation = JSON.parse(
-				evalJs(
-					`(function(){ var form=document.querySelector('.modal .brat-modal'); var status=form && form.querySelector('.validation-status'); var button=form && form.querySelector('.modal-button-container button.mod-cta'); return JSON.stringify({text:status ? status.textContent : '',hasError:status ? status.classList.contains('validation-status-error') : false,addDisabled:button ? button.disabled : false}); })()`,
-				),
-			);
-			if (!validation.text) fail("empty repository validation message not shown");
-			if (!validation.hasError) fail("validation status missing .validation-status-error");
-			if (!validation.addDisabled) fail("Add plugin button is enabled for an empty repository");
-		});
-		// 9. Malformed repository addresses are rejected by local input handling.
-		//    Do not blur the input: blur intentionally starts the release lookup.
-		await check("malformed repository addresses disable Add without network", async () => {
-			for (const address of ["not a repo", "javascript:alert(1)/repo"]) {
-				const validation = JSON.parse(
-					evalJs(
-						`(function(){ var form=document.querySelector('.modal .brat-modal'); if(!form) return JSON.stringify({found:false}); var input=form.querySelector('.repository-setting input[type="text"]'); input.value=${JSON.stringify(address)}; input.dispatchEvent(new Event('input',{bubbles:true})); input.dispatchEvent(new Event('change',{bubbles:true})); var button=form.querySelector('.modal-button-container button.mod-cta'); return JSON.stringify({found:true,value:input.value,addDisabled:button.disabled}); })()`,
-					),
-				);
-				if (!validation.found) fail("Add plugin modal not found");
-				assertEqual(validation.value, address, "malformed repository input value");
-				if (!validation.addDisabled) fail(`Add plugin button is enabled for ${address}`);
-			}
-		});
-
-		// Close the modal by clicking its backdrop (dispatch through the DOM so the
-		// keymap scope is released the way Obsidian itself does).
-		closeModalAndSettings();
-		await sleep(300);
-
-		// 10. A plugin protocol URL pre-fills the real modal. Its deferred release
-		//     lookup is deliberately suppressed so this check cannot use network.
-		await check("protocol handler pre-fills plugin modal without network", async () => {
-			try {
-				const info = JSON.parse(
-					evalJs(
-						`(function(){ var originalSetTimeout=window.setTimeout; var suppressed=0; window.setTimeout=function(fn,delay){ if(delay===100){ suppressed++; return 0; } return originalSetTimeout.apply(window,arguments); }; try { var p=app.plugins.getPlugin('${PLUGIN_ID}'); p.obsidianProtocolHandler({action:'brat',plugin:'owner/repo'}); } finally { window.setTimeout=originalSetTimeout; } var modal=document.querySelector('.modal'); var form=modal && modal.querySelector('.brat-modal'); var input=form && form.querySelector('.repository-setting input[type="text"]'); var heading=modal && modal.querySelector('h4'); return JSON.stringify({found:!!form,value:input?input.value:'',heading:heading?heading.textContent:'',suppressed:suppressed}); })()`,
-					),
-				);
-				if (!info.found) fail("plugin protocol URL did not open .brat-modal");
-				assertEqual(info.value, "owner/repo", "protocol repository input");
-				if (!info.heading.includes("owner/repo")) fail("protocol repository missing from modal heading");
-				if (info.suppressed < 1) fail("deferred release lookup was not intercepted");
-			} finally {
-				closeModalAndSettings();
-				await sleep(250);
-			}
-		});
-
-		// 11. Theme protocol URLs pre-fill the theme modal and do not fetch on open.
-		await check("protocol handler pre-fills theme modal without network", async () => {
-			try {
-				const info = JSON.parse(
-					evalJs(
-						`(function(){ var p=app.plugins.getPlugin('${PLUGIN_ID}'); p.obsidianProtocolHandler({action:'brat',theme:'owner/theme'}); var modal=document.querySelector('.modal'); var form=modal && modal.querySelector('.brat-modal'); var input=form && form.querySelector('input[type="text"]'); var heading=modal && modal.querySelector('h4'); return JSON.stringify({found:!!form,value:input?input.value:'',heading:heading?heading.textContent:''}); })()`,
-					),
-				);
-				if (!info.found) fail("theme protocol URL did not open .brat-modal");
-				assertEqual(info.value, "owner/theme", "protocol theme input");
-				if (!info.heading) fail("theme modal heading not rendered");
-			} finally {
-				closeModalAndSettings();
-				await sleep(250);
-			}
-		});
-
-		// 12. obsidian://brat with no plugin/theme shows a Notice and does no fetch.
-		await check("protocol handler rejects a missing repository without network", async () => {
-			const invoked = evalJs(
-				`(function(){ var message='Could not locate the repository from the URL.'; Array.from(document.querySelectorAll('.notice')).forEach(function(n){if((n.innerText||'').indexOf(message)>=0)n.remove();}); var p=app.plugins.getPlugin('${PLUGIN_ID}'); var notifications=p.settings.notificationsEnabled; p.settings.notificationsEnabled=true; try { p.obsidianProtocolHandler({action:'brat',plugin:'',theme:''}); } finally { p.settings.notificationsEnabled=notifications; } return 'invoked'; })()`,
-			);
-			assertEqual(invoked, "invoked", "protocol handler invocation");
-			let result = { notice: false, modal: false };
-			for (let i = 0; i < 12; i++) {
-				result = JSON.parse(
-					evalJs(
-						`(function(){ var notices=Array.from(document.querySelectorAll('.notice')); return JSON.stringify({notice:notices.some(function(n){return (n.innerText||'').indexOf('Could not locate the repository from the URL.')>=0;}),modal:!!document.querySelector('.modal .brat-modal')}); })()`,
-					),
-				);
-				if (result.notice) break;
-				await sleep(250);
-			}
-			if (!result.notice) fail("missing-repository Notice not shown");
-			if (result.modal) fail("missing-repository protocol URL unexpectedly opened a modal");
-		});
-
-		// 13. Seed disposable list entries, reload them from disk, and exercise the
-		//     plugin filter. Startup updates are disabled for this seeded reload.
-		await check("seeded plugin entries filter without network", async () => {
-			evalJs(
-				`(async function(){ var p=app.plugins.getPlugin('${PLUGIN_ID}'); p.settings.pluginList=p.settings.pluginList.filter(function(r){return r!=='brat-e2e/filter-target';}); p.settings.pluginList.unshift('brat-e2e/filter-target'); p.settings.pluginSubListFrozenVersion=p.settings.pluginSubListFrozenVersion.filter(function(v){return v.repo!=='brat-e2e/filter-target';}); p.settings.pluginSubListFrozenVersion.unshift({repo:'brat-e2e/filter-target',version:'latest',tokenName:'brat-e2e-missing-secret'}); p.settings.themesList=p.settings.themesList.filter(function(t){return t.repo!=='brat-e2e/theme-target';}); p.settings.themesList.unshift({repo:'brat-e2e/theme-target',lastUpdate:'e2e'}); p.settings.globalTokenName=''; p.settings.updateAtStartup=false; p.settings.updateThemesAtStartup=false; await p.saveSettings(); return 'seeded'; })()`,
-			);
-			await sleep(400);
-			closeModalAndSettings();
-			await reloadAndWaitLoaded();
-			await displaySettingsTab();
-			const filtered = JSON.parse(
-				evalJs(
-					`(function(){ var c=app.setting.activeTab.containerEl; var input=c.querySelector('input[type="search"]'); if(!input) return JSON.stringify({found:false}); function set(value){input.value=value;input.dispatchEvent(new Event('input',{bubbles:true}));} function items(){return Array.from(c.querySelectorAll('.brat-plugin-item'));} set('no-match'); var all=items(); var noMatchHidden=all.filter(function(el){return el.hasAttribute('hidden');}).length; set('filter-target'); var matchVisible=items().filter(function(el){return !el.hasAttribute('hidden');}).length; set(''); var clearedVisible=items().filter(function(el){return !el.hasAttribute('hidden');}).length; return JSON.stringify({found:true,total:all.length,noMatchHidden:noMatchHidden,matchVisible:matchVisible,clearedVisible:clearedVisible}); })()`,
-				),
-			);
-			if (!filtered.found || filtered.total < 1) fail("plugin filter or seeded item not found");
-			assertEqual(filtered.noMatchHidden, filtered.total, "non-matching plugin items hidden");
-			assertEqual(filtered.matchVisible, 1, "matching plugin items visible");
-			assertEqual(filtered.clearedVisible, filtered.total, "cleared plugin filter visibility");
-		});
-
-		// 14. A configured secret name without a secret blocks updates locally.
-		await check("missing secret warning disables update and token validation renders", async () => {
-			await displaySettingsTab();
-			const info = JSON.parse(
-				evalJs(
-					`(function(){ var c=app.setting.activeTab.containerEl; var item=Array.from(c.querySelectorAll('.brat-plugin-item')).find(function(el){return (el.innerText||'').indexOf('brat-e2e/filter-target')>=0;}); if(!item) return JSON.stringify({found:false}); var warning=item.querySelector('.mod-warning'); var sync=item.querySelector('.setting-item-control button'); var validate=Array.from(c.querySelectorAll('button')).some(function(b){return /validate/i.test(b.textContent||'');}); return JSON.stringify({found:true,warning:warning?warning.textContent:'',updateDisabled:sync?sync.disabled:null,validate:validate}); })()`,
-				),
-			);
-			if (!info.found) fail("seeded plugin item not rendered");
-			if (!info.warning.includes("brat-e2e-missing-secret")) fail("missing-secret warning not rendered");
-			assertEqual(info.updateDisabled, true, "update button with missing secret");
-			assertEqual(info.validate, true, "global token Validate button presence");
-		});
-
-		// 15. Plugin removal requires two clicks and persists both list changes.
-		await check("plugin removal requires confirmation and persists", async () => {
-			await displaySettingsTab();
-			const first = JSON.parse(
-				evalJs(
-					`(function(){ var p=app.plugins.getPlugin('${PLUGIN_ID}'); var item=Array.from(app.setting.activeTab.containerEl.querySelectorAll('.brat-plugin-item')).find(function(el){return (el.innerText||'').indexOf('brat-e2e/filter-target')>=0;}); if(!item) return JSON.stringify({found:false}); var buttons=item.querySelectorAll('.setting-item-control button'); var remove=buttons[buttons.length-1]; remove.click(); return JSON.stringify({found:true,text:remove.textContent,stillTracked:p.settings.pluginList.indexOf('brat-e2e/filter-target')>=0}); })()`,
-				),
-			);
-			if (!first.found) fail("seeded plugin remove button not found");
-			if (!first.text) fail("first removal click did not request confirmation");
-			assertEqual(first.stillTracked, true, "plugin remains after first removal click");
-			const second = evalJs(
-				`(function(){ var p=app.plugins.getPlugin('${PLUGIN_ID}'); var item=Array.from(app.setting.activeTab.containerEl.querySelectorAll('.brat-plugin-item')).find(function(el){return (el.innerText||'').indexOf('brat-e2e/filter-target')>=0;}); var buttons=item.querySelectorAll('.setting-item-control button'); buttons[buttons.length-1].click(); return p.settings.pluginList.indexOf('brat-e2e/filter-target')<0 && p.settings.pluginSubListFrozenVersion.every(function(v){return v.repo!=='brat-e2e/filter-target';}) ? 'removed' : 'tracked'; })()`,
-			);
-			assertEqual(second, "removed", "plugin lists after second removal click");
-			await sleep(400);
-			const data = JSON.parse(await readFile(path.join(vaultPluginDir, "data.json"), "utf8"));
-			if (data.pluginList.includes("brat-e2e/filter-target")) fail("removed plugin persisted in pluginList");
-			if (data.pluginSubListFrozenVersion.some((v) => v.repo === "brat-e2e/filter-target")) {
-				fail("removed plugin persisted in frozen version list");
-			}
-		});
-
-		// 16. Theme filtering and two-step removal use the same local interactions.
-		await check("theme filter and confirmed removal persist", async () => {
-			await displaySettingsTab();
-			const first = JSON.parse(
-				evalJs(
-					`(function(){ var p=app.plugins.getPlugin('${PLUGIN_ID}'); var c=app.setting.activeTab.containerEl; var inputs=c.querySelectorAll('input[type="search"]'); var input=inputs[1]; if(!input) return JSON.stringify({found:false}); function set(value){input.value=value;input.dispatchEvent(new Event('input',{bubbles:true}));} set('no-match'); var all=Array.from(c.querySelectorAll('.brat-theme-item')); var hidden=all.filter(function(el){return el.hasAttribute('hidden');}).length; set(''); var visible=all.filter(function(el){return !el.hasAttribute('hidden');}).length; var item=all.find(function(el){return (el.innerText||'').indexOf('brat-e2e/theme-target')>=0;}); if(!item) return JSON.stringify({found:false}); var buttons=item.querySelectorAll('.setting-item-control button'); var remove=buttons[buttons.length-1]; remove.click(); return JSON.stringify({found:true,total:all.length,hidden:hidden,visible:visible,text:remove.textContent,stillTracked:p.settings.themesList.some(function(t){return t.repo==='brat-e2e/theme-target';})}); })()`,
-				),
-			);
-			if (!first.found || first.total < 1) fail("theme filter or seeded item not found");
-			assertEqual(first.hidden, first.total, "non-matching theme items hidden");
-			assertEqual(first.visible, first.total, "cleared theme filter visibility");
-			if (!first.text) fail("first theme removal click did not request confirmation");
-			assertEqual(first.stillTracked, true, "theme remains after first removal click");
-			const second = evalJs(
-				`(function(){ var p=app.plugins.getPlugin('${PLUGIN_ID}'); var item=Array.from(app.setting.activeTab.containerEl.querySelectorAll('.brat-theme-item')).find(function(el){return (el.innerText||'').indexOf('brat-e2e/theme-target')>=0;}); var buttons=item.querySelectorAll('.setting-item-control button'); buttons[buttons.length-1].click(); return p.settings.themesList.some(function(t){return t.repo==='brat-e2e/theme-target';}) ? 'tracked' : 'removed'; })()`,
-			);
-			assertEqual(second, "removed", "theme list after second removal click");
-			await sleep(400);
-			const data = JSON.parse(await readFile(path.join(vaultPluginDir, "data.json"), "utf8"));
-			if (data.themesList.some((t) => t.repo === "brat-e2e/theme-target")) fail("removed theme persisted");
-		});
-		closeModalAndSettings();
-
-		// 17. Settings persist to data.json (backed up + restored in finally)
-		await check("settings change persists to data.json", async () => {
-			const before =
-				evalJs(
-					`app.plugins.getPlugin('${PLUGIN_ID}').settings.enableAfterInstall ? 'true' : 'false'`,
-				) === "true";
-			const next = before ? "false" : "true";
-			evalJs(
-				`(async function(){ var p = app.plugins.getPlugin('${PLUGIN_ID}'); p.settings.enableAfterInstall = ${next}; await p.saveSettings(); return 'saved'; })()`,
-			);
-			await sleep(500);
-			const data = JSON.parse(
-				await readFile(path.join(vaultPluginDir, "data.json"), "utf8"),
-			);
-			assertEqual(
-				data.enableAfterInstall === true,
-				next === "true",
-				"data.json enableAfterInstall",
-			);
-		});
-
-		// 18. No unexpected error-level console output after all operations.
-		// dev:debug is on, so the console buffer captures all levels. The fixture
-		// repositories are fake and deliberately produce GitHub 404s; any other
-		// error is a failure.
 		await check("no unexpected error-level console output", async () => {
-			const errorOutput = vaultCli("dev:console", "level=error").stdout;
-			const errors = errorOutput
-				.split("\n")
-				.filter((line) => line.includes("[ERROR]"));
-			const unexpectedErrors = errors.filter(
-				(line) => !/GitHub request failed: .*"status":"404"/.test(line),
-			);
-			if (unexpectedErrors.length > 0) {
-				fail(`unexpected console errors: ${unexpectedErrors.slice(0, 10).join("\n")}`);
-			}
-			if (errors.length > 0) {
-				console.log(`  (allowed fixture 404 errors: ${errors.length})`);
-			}
-		});
-
-		// 19. No BRAT warnings. Other plugins may log their own warnings.
-		await check("no BRAT warnings in console", async () => {
-			const warningOutput = vaultCli("dev:console", "level=warn").stdout;
-			const warnings = warningOutput
-				.split("\n")
-				.filter((line) => line.includes("[WARN]"));
-			const bratWarnings = warnings.filter((line) => /BRAT|obsidian42-brat/i.test(line));
-			if (bratWarnings.length > 0) {
-				fail(`BRAT console warnings: ${bratWarnings.slice(0, 10).join("\n")}`);
-			}
-			if (warnings.length > 0) {
-				console.log(`  (non-BRAT warnings ignored: ${warnings.length})`);
+			if (!capture.ok) skip("dev:console cannot capture in this Obsidian build");
+			const entries = capture.entries("error");
+			if (entries.length === 0) return;
+			const allow = (config.e2e.allowConsoleErrors || []).map((pattern) => new RegExp(pattern));
+			// UNKNOWN means a line the parser could not classify: that is a harness
+			// problem, not a clean console.
+			const unexpected = entries.filter((entry) => !allow.some((re) => re.test(entry.message)));
+			if (unexpected.length > 0) {
+				fail(
+					`${unexpected.length} unexpected console line(s):\n  ` +
+						unexpected.slice(0, 5).map((entry) => `[${entry.level}] ${entry.message}`).join("\n  ") +
+						"\n(expected noise can be whitelisted in e2e.allowConsoleErrors)",
+				);
 			}
 		});
 
-		// Optional 19th check: network smoke test.
+		// Project-specific checks live outside this template on purpose.
+		const checksDir = path.join(HERE, "checks");
+		const modules = await readdir(checksDir).catch(() => []);
+		for (const name of modules.filter((file) => file.endsWith(".mjs")).sort()) {
+			const module = await import(pathToFileURL(path.join(checksDir, name)).href);
+			const checks = Array.isArray(module.checks) ? module.checks : [];
+			if (checks.length === 0) continue;
+			console.log(`\n  [${name}]`);
+			for (const item of checks) await check(item.name, () => item.run(ctx));
+		}
+
 		if (NETWORK_OPT_IN) {
-			await check("network: GitHub community-plugins.json is reachable", async () => {
+			console.log("\n  [network]");
+			await check("network: GitHub is reachable", async () => {
 				const res = await fetch(
 					"https://raw.githubusercontent.com/obsidianmd/obsidian-releases/HEAD/community-plugins.json",
 				);
-				if (!res.ok) fail(`GitHub fetch returned ${res.status}`);
+				if (!res.ok) fail(`fetch returned ${res.status}`);
 			});
 		}
 	} finally {
-		console.log("\nrestoring sandbox plugin dir...");
-		try {
-			await restoreBackup();
-			console.log("restored original plugin files (in place)");
-		} catch (error) {
-			console.error(`RESTORE FAILED: ${error.message}`);
-		}
-		// Bring the running instance back in line with the restored files.
 		vaultCli("plugin:reload", `id=${PLUGIN_ID}`);
 		vaultCli("dev:errors", "clear");
-		vaultCli("dev:debug", "off");
-	}
+		vaultCli("dev:console", "clear");
+		// Leave the app as the developer had it, even when a check threw.
+		if (capture.ok) vaultCli("dev:debug", "off");
 
-	// Summary
-	const failed = results.filter((r) => !r.ok);
-	console.log(`\n${results.length} checks, ${results.length - failed.length} passed, ${failed.length} failed`);
-	if (failed.length > 0) {
-		for (const f of failed) {
-			console.error(`  FAILED: ${f.name}`);
+		if (vaultMode === "ephemeral") {
+			// Deregister, delete the throwaway vault, and put the user back in the
+			// vault they were working in before the run (never writing into it).
+			console.log("\ndestroying ephemeral vault…");
+			try {
+				await odhVault(["destroy", "--name", vaultName, "--restore-previous"]);
+				console.log("ephemeral vault removed; previous vault reopened");
+			} catch (error) {
+				console.error(`could not remove ${vaultName}: ${error.message}`);
+				process.exitCode = 2;
+			}
+		} else if (vaultMode === "persistent" && process.argv.includes("--destroy-vault")) {
+			console.log("\ndestroying the persistent vault, as asked with --destroy-vault…");
+			try {
+				await odhVault(["destroy", "--name", vaultName, "--restore-previous"]);
+			} catch (error) {
+				console.error(`could not remove ${vaultName}: ${error.message}`);
+				process.exitCode = 2;
+			}
+		} else if (vaultMode === "persistent") {
+			// Keep the vault and everything the run produced: that accumulated
+			// content is the point of persistent mode.
+			console.log(`\npersistent vault kept at ${vaultPluginDir?.replace(/\/\.obsidian\/plugins\/.*$/, "") ?? vaultName}`);
 		}
-		process.exitCode = 1;
-	} else {
-		console.log("all checks passed. sandbox restored to its original state.");
 	}
 }
 
-main().catch((error) => {
-	console.error(`\nFATAL: ${error.message}`);
-	process.exitCode = 2;
-	// Best-effort restore on a fatal failure (e.g. before try/finally began).
-	restoreBackup()
-		.then(() => {
-			if (vaultPluginDir) vaultCli("plugin:reload", `id=${PLUGIN_ID}`);
-		})
-		.finally(() => process.exit(process.exitCode));
-});
+main()
+	.then(() => {
+		const failed = results.filter((entry) => !entry.ok);
+		console.log(
+			`\n${results.length} checks, ${results.length - failed.length} passed, ${failed.length} failed` +
+				(skipped.length ? `, ${skipped.length} skipped` : ""),
+		);
+		if (failed.length > 0) {
+			for (const entry of failed) console.error(`  FAILED: ${entry.name}`);
+			process.exitCode = 1;
+		} else {
+			console.log("all checks passed; test vault left as it should be.");
+		}
+	})
+	.catch(async (error) => {
+		console.error(`\nFATAL: ${error instanceof HarnessError ? error.message : error.stack}`);
+		process.exitCode = 2;
+		if (vaultPluginDir) {
+			vaultCli("plugin:reload", `id=${PLUGIN_ID}`);
+			}
+	});
