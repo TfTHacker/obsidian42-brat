@@ -2,7 +2,7 @@ import { getTranslations } from "../i18n";
 
 export const promotionalLinks = (containerEl: HTMLElement, settingsTab = true): HTMLElement => {
 	const text = getTranslations().common.promotional;
-	const linksDiv = containerEl.createEl("div", { cls: "brat-promotional-links" });
+	const linksDiv = containerEl.createDiv({ cls: "brat-promotional-links" });
 
 	if (!settingsTab) {
 		linksDiv.addClass("brat-promotional-links-modal");

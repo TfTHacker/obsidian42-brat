@@ -9,7 +9,6 @@ import { toastMessage } from "../utils/notifications";
 import { isSafeVaultFolderName } from "../utils/utils";
 import {
 	checksumForString,
-	grabChecksumOfThemeCssFile,
 	grabCommmunityThemeCssFile,
 	grabCommmunityThemeManifestFile,
 	grabLastCommitDateForFile,

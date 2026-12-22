@@ -55,16 +55,17 @@ export function createGitHubResourceLink(
 	githubResource: string,
 	optionalText?: string,
 ): DocumentFragment {
-	const newLink = new DocumentFragment();
-	// eslint-disable-next-line obsidianmd/prefer-active-doc -- BRAT compatibility: activeDocument breaks utility rendering call sites
-	const linkElement = document.createElement("a");
+	// Fragment and text nodes come from one document, so appending cannot throw
+	// on a window mismatch (a popout renders into its own document).
+	const doc = activeDocument;
+	const newLink = doc.createDocumentFragment();
+	const linkElement = createEl("a");
 	linkElement.textContent = githubResource;
 	linkElement.href = `https://github.com/${githubResource}`;
 	linkElement.target = "_blank";
 	newLink.appendChild(linkElement);
 	if (optionalText) {
-		// eslint-disable-next-line obsidianmd/prefer-active-doc -- BRAT compatibility: activeDocument breaks utility rendering call sites
-		const textNode = document.createTextNode(optionalText);
+		const textNode = doc.createTextNode(optionalText);
 		newLink.appendChild(textNode);
 	}
 	return newLink;
@@ -81,20 +82,18 @@ export function createLink({
 	text: string;
 	appendText?: string;
 }): DocumentFragment {
-	const newLink = new DocumentFragment();
-	// eslint-disable-next-line obsidianmd/prefer-active-doc -- BRAT compatibility: activeDocument breaks utility rendering call sites
-	const linkElement = document.createElement("a");
+	const doc = activeDocument;
+	const newLink = doc.createDocumentFragment();
+	const linkElement = createEl("a");
 	linkElement.textContent = text;
 	linkElement.href = url;
 	if (prependText) {
-		// eslint-disable-next-line obsidianmd/prefer-active-doc -- BRAT compatibility: activeDocument breaks utility rendering call sites
-		const textNode = document.createTextNode(prependText);
+		const textNode = doc.createTextNode(prependText);
 		newLink.appendChild(textNode);
 	}
 	newLink.appendChild(linkElement);
 	if (appendText) {
-		// eslint-disable-next-line obsidianmd/prefer-active-doc -- BRAT compatibility: activeDocument breaks utility rendering call sites
-		const textNode = document.createTextNode(appendText);
+		const textNode = doc.createTextNode(appendText);
 		newLink.appendChild(textNode);
 	}
 	return newLink;

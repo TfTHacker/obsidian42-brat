@@ -332,13 +332,89 @@ if (Platform.isMobile) {
 
 ## When Making Changes
 
-1. **Read existing code first** - Understand current patterns
-2. **Make minimal edits** - Change only what's necessary  
-3. **Test the change** - Verify it works as expected
-4. **Update related code** - Keep everything consistent
-5. **Check for side effects** - Consider impact on other features
+1. **Follow the specification and approval gates below** before changing behaviour
+2. **Read existing code first** - Understand current patterns
+3. **Make minimal edits** - Change only what's necessary
+4. **Test the change** - Verify it works as expected
+5. **Update related code** - Keep everything consistent
+6. **Check for side effects** - Consider impact on other features
 
-<!-- odh:begin testing v4 -->
+## Specification and approval gates (mandatory)
+
+For a non-trivial feature, behaviour change, or bug fix, load the
+`spec-driven-development` skill when available and follow its two-gate
+workflow. Do not write production implementation code until the human approves
+both gates.
+
+1. **Gate 1 — specification.** Inspect the repository first: instructions,
+   manifests, existing specs, layout, test configuration, and commands. If one
+   request bundles independently testable capabilities, present a capability
+   map with stable kebab-case module ids, acyclic dependencies, and a build
+   order, then wait for approval before writing module specs. Write the
+   versioned spec with objective, assumptions, design decision, current and new
+   behaviour, numbered success criteria (SC1, SC2, ...), commands, project
+   structure and expected files, code style, TDD and testing strategy,
+   boundaries, out-of-scope items, open questions, and shared context. For a
+   change to a shipped spec, write a delta spec and park scope growth in
+   out-of-scope. Publish the spec as the `spec` artifact on the issue
+   (`npm run harness:record -- spec --issue <n> --body-file spec.md`) and record
+   the Gate 1 proposal and human verdict with date and source. Present a short summary and open
+   questions, then stop: “Approve this spec, or what should change?” Do not
+   plan, write tests, or implement before approval. Silence is not approval.
+
+2. **Gate 2 — key-test mapping.** After Gate 1 approval, write the
+   implementation plan: components, dependencies, order, risks, verification
+   checkpoints, and focused tasks with acceptance criteria, a verification
+   step, and expected files. Derive a key test (KT) for every success
+   criterion. Present the mapping line by line: SC → KT, observable behaviour,
+   test level, expected file and command, expected RED result. Cover positive
+   behaviour, boundaries, invalid input, failure cleanup, regressions, and
+   named non-goals. Publish the mapping as the `key-tests` artifact, then
+   stop and ask: “Do these key tests faithfully cover SC1…SCn? Approve or
+   request changes.” Record the Gate 2 proposal and verdict. No production
+   implementation begins before this approval.
+
+After both gates, follow the test-driven cycle at the layer that observes the
+behaviour. Stop at RED: show the failing test, the observed failure, and the
+criterion it covers, then wait for explicit human confirmation before
+implementing. Write the minimum code that turns it green and refactor under a
+green suite. Then publish the verification as the `verification` artifact
+against the pull request, pinned to the commit it describes
+(`npm run harness:record -- verification --pr <n> --body-file v.md --commit <sha>`):
+commands and actual output, criterion-by-criterion results, changed files, and
+remaining limitations.
+
+Small, unambiguous changes such as a typo fix or a documentation-only edit skip
+the full ceremony. Pure refactors, docs, and config need the existing suite
+green rather than a new test. Any behaviour change still needs an acceptance
+criterion and a test. A prototype may skip the full gate sequence only with
+human agreement, and it cannot merge without a criterion and a test.
+
+## Work records
+
+The tracker is the durable work record; chat and the diff are not. The three
+records live beside the work, on the issue or the pull request, and are never
+committed as files:
+
+| Record | Where | Command |
+|---|---|---|
+| `spec` | the issue, before a pull request exists | `npm run harness:record -- spec --issue <n> --body-file spec.md` |
+| `key-tests` | the issue, or the draft pull request | `npm run harness:record -- key-tests --issue <n> --body-file kt.md` |
+| `verification` | the pull request, pinned to the commit tested | `npm run harness:record -- verification --pr <n> --body-file v.md --commit <sha>` |
+
+The command publishes a named artifact through `gh pr-artifact`, republishing
+updates the same artifact rather than adding another, and where no artifact tab
+is available it posts a comment and says so.
+
+A record is not an approval. Approval is a human comment on the issue or the
+pull request; name the approver, the date and the comment in the next record.
+
+Preserve stable SC and KT identifiers across all three records so every test and
+result traces to a requirement. Give deferred scope its own follow-up issue with
+a backlink. Keep the spec stable and small; put execution detail and evidence in
+the plan and the verification record.
+
+<!-- odh:begin testing v11 -->
 ## Testing
 
 Two layers, no test framework. Unit tests run headless in Node; UI and
@@ -349,8 +425,9 @@ Choose the cheapest layer that observes the behaviour.
 
 ```bash
 npm run test:unit          # headless, CI-safe, seconds
-npm run test:e2e           # live Obsidian, disposable test vault (desktop only)
+npm run test:e2e           # live Obsidian, managed test vault (desktop only)
 npm run harness:audit      # is the harness complete and current?
+npm run harness:review     # what the community directory's scanner would object to
 ```
 
 **No harness here yet?** `harness:audit` says so and stops. Install it from the
@@ -374,6 +451,16 @@ That vendors the harness into `.odh/` and adds the scripts above. Read
 - Test logic here: parsing, sorting, filtering, migrations, settings mutation,
   URL/release selection, error mapping, state transitions. Assert on observable
   behaviour, never on private helpers or mock internals.
+- When the plugin translates its UI, add unit tests for locale key parity and
+  for hard-coded UI text. Typecheck alone catches a missing key only in CI steps
+  that run it; these tests run under `npm run test:unit` on every pull request.
+  Locale key parity: flatten every locale module and compare its keys to the
+  English module; fail on a missing, extra or empty value, and print the key.
+  Hard-coded UI text: scan `src/**/*.ts` for string literals in the properties
+  that render text (`text:`, `setText`, `setName`, `setDesc`, `setPlaceholder`,
+  `setButtonText`, `setTooltip`, `setTitle`); keep a short allowlist of proper
+  names and code tokens, and fail with `file:line`. Error logs, command ids and
+  storage keys are not UI copy.
 - Stub the network with `__registerRequestUrlHandler`. An unstubbed request
   throws on purpose — a test that silently hits the network is a test bug.
 
@@ -382,13 +469,69 @@ That vendors the harness into `.odh/` and adds the scripts above. Read
 - `tests/e2e/run-obsidian-cli.mjs` builds, installs into the configured sandbox
   vault, reloads the plugin, and checks what only a real app can answer: plugin
   load, command registration, settings/modal DOM, persistence across reload.
-- The runner touches only vaults it created: it builds a marked test vault in
-  the harness root (outside the repo, safe to delete), installs this plugin as
-  the only community plugin, and deletes the vault afterwards. It refuses any
-  vault without the `.obsidian/odh-test-vault.json` marker.
+- The runner touches only vaults it created: a marked test vault in the harness
+  root (outside the repo), with this plugin as the only community plugin. It
+  refuses any vault without the `.obsidian/odh-test-vault.json` marker.
+- `e2e.vaultMode` picks the lifecycle. The default is `persistent`: the vault is
+  kept after the run, reused next time, and its content and `data.json`
+  accumulate on purpose, including the notes `e2e.seed` copied from the Sandbox.
+  The run never deletes it. Remove it when you want it gone:
+
+  ```bash
+  npm run test:e2e -- --destroy-vault
+  node scripts/odh-vault.mjs destroy --name odh-e2e-<plugin-id> --restore-previous
+  ```
+
+  `ephemeral` builds a fresh vault every run, deletes it afterwards, and reopens
+  the vault you were working in.
+- A check that reads the command registry must poll. Obsidian empties and
+  refills it while the plugin reloads, so a `commands` listing taken right
+  after `plugin:reload` comes back empty and then fills a second later.
 - Add assertions in `tests/e2e/checks/*.mjs` (`export const checks = [{ name,
   run(ctx) }]`), never by editing the runner: the runner is a managed file.
 - UI checks do not run in CI. Keep them local and deterministic.
+
+### Specification and approval gates (mandatory)
+
+For a non-trivial feature, behaviour change, or bug fix, get human approval for
+both gates before writing production code or the first failing test. Load the
+`spec-driven-development` skill when available.
+
+Records belong with the change, not in the working tree. Publish each one as a
+document on the issue or pull request - on GitHub that is an artifact, which
+updates in place when republished under the same name:
+
+```bash
+npm run harness:record -- spec --issue 42 --body-file spec.md
+npm run harness:record -- key-tests --issue 42 --body-file key-tests.md
+npm run harness:record -- verification --pr 77 --body-file verification.md --commit <sha>
+```
+
+`harness record` uses `gh pr-artifact` where it is installed and posts a comment
+where it is not, and says which it did. A Markdown file in `docs/` is the record
+only for a repository with no tracker (`records: files` in
+`.obsidian-dev-harness.json`).
+
+1. **Gate 1 - specification.** Write a versioned spec with numbered success
+   criteria (SC1, SC2, ...), assumptions, boundaries, and an out-of-scope list.
+   Publish it as the `spec` record on the issue, before any pull request. Stop
+   and ask: "Approve this spec, or what should change?" Do not plan, write
+   tests, or implement before approval.
+2. **Gate 2 - key-test mapping.** Derive a key test (KT) for every success
+   criterion. Present the mapping line by line: SC to KT, observable behaviour,
+   test level, expected file and command, expected RED result. Publish it as
+   `key-tests`. Stop and ask: "Do these key tests faithfully cover SC1 to SCn?
+   Approve or request changes." No production code starts before approval.
+
+An artifact or a comment is a record, not a permission. The approval itself is
+a human comment on the issue or pull request; inside the record you publish next,
+state the approval date and nothing about the channel it came through - no
+application, client or device name.
+
+After both approvals, use the test-driven cycle below and publish
+`verification` against the pull request, pinned to the tested commit: commands,
+actual output, criterion-by-criterion results, changed files, and limitations.
+Preserve SC and KT identifiers across every record.
 
 ### Test-driven development (mandatory)
 
@@ -397,18 +540,21 @@ That vendors the harness into `.odh/` and adds the scripts above. Read
 2. **Run it and watch it fail for the expected reason.** A new test that passes
    before the code exists proves nothing; fix or delete it. For a bug, the test
    must reproduce the bug.
-3. **Human review of the failing test is the gate** — against the spec:
-   acceptance criteria, edge cases, error paths, expected behaviour. Reviewing a
-   test is cheaper and sharper than reviewing a diff.
+3. **Stop at RED for human review** against the spec: acceptance criteria,
+   edge cases, error paths, expected behaviour. Reviewing a test is cheaper and
+   sharper than reviewing a diff. Wait for explicit confirmation before
+   implementing; silence is not approval.
 4. **Implement the minimum** that turns it green, then refactor under a green
    suite.
 5. **Done means the whole suite is green** (`npm run test:unit`), the build
    succeeds, and lint adds no new errors — not "my new test passes". Run
    `npm run test:e2e` when the change touches UI, settings, or load/unload.
 
-Exceptions: pure refactors, docs and config need the existing suite green rather
-than a new test. Prototypes may skip the cycle, but the feature is not done
-without a test.
+Small, unambiguous changes such as typo fixes and documentation-only edits skip
+the gates. Pure refactors, docs, and config need the existing suite green rather
+than a new test. Any behaviour change still needs an acceptance criterion and a
+test. A prototype may skip the full gate sequence only with human agreement, and
+it is not done or mergeable without a criterion and a test.
 
 ### Writing (mandatory)
 
@@ -467,10 +613,8 @@ _This section is managed by `obsidian-dev-harness`. Edit freely outside the
   GitHub fetch; the default run stubs it and needs no network.
 - What the e2e layer answers here: `window.bratAPI`, dev console output, the
   settings tab and modals, and persistence across a plugin reload.
-- `tests/e2e/run-obsidian-cli.mjs` predates the harness template and carries 18
-  assertions inline through its own `check(name, fn)` helper. The template's
-  `tests/e2e/checks/*.mjs` layout does not apply to this repo yet; port the
-  checks before upgrading that runner.
+- `tests/e2e/checks/brat.mjs` holds this repo's checks; the runner itself is a
+  managed template file. Add assertions there, never in the runner.
 - CLI quirks worth remembering: `vault=` must come first, `eval` prints
   `=> value`, and the CLI exits 0 even when the command failed — the runner
   treats any `Error:` line in the output as a failure.

@@ -1,13 +1,13 @@
-import { globalIgnores } from "eslint/config";
+import { defineConfig, globalIgnores } from "eslint/config";
 import obsidianmd from "eslint-plugin-obsidianmd";
 import globals from "globals";
-import tseslint from "typescript-eslint";
 
-export default tseslint.config(
+export default defineConfig(
 	globalIgnores([
 		"node_modules",
 		"build",
 		"main.js",
+		".odh",
 		"esbuild.config.mjs",
 		"versions.json",
 		"package.json",
