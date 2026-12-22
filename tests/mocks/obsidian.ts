@@ -331,7 +331,32 @@ export class SettingGroup {
 	}
 }
 export class PluginSettingTab {}
-export class SuggestModal<T> {}
+export class SuggestModal<T> {
+	app: unknown;
+	limit = 100;
+	title = "";
+	placeholder = "";
+	instructions: unknown[] = [];
+
+	constructor(app: unknown) {
+		this.app = app;
+	}
+
+	setTitle(title: string): this {
+		this.title = title;
+		return this;
+	}
+
+	setPlaceholder(placeholder: string): this {
+		this.placeholder = placeholder;
+		return this;
+	}
+
+	setInstructions(instructions: unknown[]): this {
+		this.instructions = instructions;
+		return this;
+	}
+}
 export class FuzzySuggestModal<T> {
 	app: unknown;
 	scope: { register: (..._args: unknown[]) => void };
