@@ -128,6 +128,7 @@ Use this list to manage repositories you added through the command **"add a beta
 - A frozen version means BRAT tracks one specific release tag for that repository.
 - Click the **edit** button next to a plugin to change the tracked version and related settings.
 - Click the red **X** button next to a plugin to remove it from BRAT tracking.
+- In the sidebar of Obsidian's settings, a small β marks the plugins BRAT tracks. Plugins added with an older BRAT version get the mark at their next update check, or when you install a version again if they are pinned to one.
 - BRAT remembers the plugin id each repository installs. If a later release uses another id, BRAT does not update the plugin and tells you. To install it anyway, use the **edit** button and confirm the new id.
 
 ### Beta theme list
