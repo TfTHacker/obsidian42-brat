@@ -5,6 +5,7 @@ import type { InstalledVersion } from "./installedVersion";
 export interface DescriptionLine {
 	text: string;
 	cls?: "mod-warning";
+	title?: string;
 }
 
 /**
@@ -49,6 +50,6 @@ export function describeTrackedPlugin(
 	if (mismatch) versionLine.cls = "mod-warning";
 
 	const lines: DescriptionLine[] = [versionLine];
-	if (secretMissing) lines.push({ text: text.secretMissing(secretName).trim(), cls: "mod-warning" });
+	if (secretMissing) lines.push({ text: text.secretMissing(secretName).trim(), cls: "mod-warning", title: text.secretMissingTitle });
 	return lines;
 }

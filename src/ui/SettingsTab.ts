@@ -19,6 +19,8 @@ import type { Settings as BratPluginSettings, PluginVersion, ThemeInforamtion } 
 import { toastMessage } from "../utils/notifications";
 import { createGitHubResourceLink, createLink } from "../utils/utils";
 import AddNewTheme from "./AddNewTheme";
+import { type InstalledVersion, installedPluginVersion } from "./installedVersion";
+import { type DescriptionLine, describeTrackedPlugin } from "./trackedPluginDescription";
 
 type BratSettingsKey = Extract<keyof BratPluginSettings, string>;
 
@@ -261,19 +263,7 @@ export class BratSettingsTab extends PluginSettingTab {
 				const isSecretMissing = Boolean(secretName && !secretValue);
 
 				// eslint-disable-next-line obsidianmd/prefer-active-doc -- BRAT compatibility: activeDocument breaks settings description rendering
-				const pluginDescription = document.createDocumentFragment();
-				const trackedVersionText = bp?.version ? text.betaPluginList.trackedVersion(bp.version, bp.version !== "latest") : "";
-				const incompatibleText = bp?.isIncompatible ? text.betaPluginList.incompatible : "";
-				pluginDescription.createDiv({
-					text: `${trackedVersionText}${incompatibleText}`,
-				});
-				if (isSecretMissing) {
-					pluginDescription.createDiv({
-						text: text.betaPluginList.secretMissing(secretName),
-						cls: "mod-warning",
-						title: text.betaPluginList.secretMissingTitle,
-					});
-				}
+				const pluginDescription = this.createTrackedPluginDescriptionFragment(bp);
 
 				pluginSettingContainer.setName(createGitHubResourceLink(p)).setDesc(pluginDescription);
 
@@ -667,36 +657,31 @@ export class BratSettingsTab extends PluginSettingTab {
 		return fragment;
 	}
 
-	private createTrackedPluginDescriptionFragment(trackedPlugin?: PluginVersion): DocumentFragment {
-		const text = getTranslations().settings.betaPluginList;
+	private installedVersionFor(trackedPlugin?: PluginVersion): InstalledVersion {
+		const manifests = this.plugin.app.plugins?.manifests ?? {};
+		return installedPluginVersion(manifests, trackedPlugin?.pluginId);
+	}
+
+	private trackedPluginDescriptionLines(trackedPlugin?: PluginVersion): DescriptionLine[] {
 		const secretName = trackedPlugin?.tokenName || "";
 		const secretValue = secretName ? this.plugin.app.secretStorage.getSecret(secretName) : "";
-		const isSecretMissing = Boolean(secretName && !secretValue);
+		const secretMissing = Boolean(secretName && !secretValue);
+		return describeTrackedPlugin(trackedPlugin, this.installedVersionFor(trackedPlugin), secretName, secretMissing);
+	}
+
+	private createTrackedPluginDescriptionFragment(trackedPlugin?: PluginVersion): DocumentFragment {
 		// eslint-disable-next-line obsidianmd/prefer-active-doc -- BRAT compatibility: activeDocument breaks settings description rendering
-		const pluginDescription = document.createDocumentFragment();
-		const trackedVersionText = trackedPlugin?.version ? text.trackedVersion(trackedPlugin.version, trackedPlugin.version !== "latest") : "";
-		const incompatibleText = trackedPlugin?.isIncompatible ? text.incompatible : "";
-		pluginDescription.createDiv({
-			text: `${trackedVersionText}${incompatibleText}`,
-		});
-		if (isSecretMissing) {
-			pluginDescription.createDiv({
-				text: text.secretMissing(secretName),
-				cls: "mod-warning",
-				title: text.secretMissingTitle,
-			});
+		const fragment = document.createDocumentFragment();
+		for (const line of this.trackedPluginDescriptionLines(trackedPlugin)) {
+			fragment.createDiv({ text: line.text, cls: line.cls, title: line.title });
 		}
-		return pluginDescription;
+		return fragment;
 	}
 
 	private createTrackedPluginDescriptionText(trackedPlugin?: PluginVersion): string {
-		const text = getTranslations().settings.betaPluginList;
-		const trackedVersionText = trackedPlugin?.version ? text.trackedVersion(trackedPlugin.version, trackedPlugin.version !== "latest") : "";
-		const incompatibleText = trackedPlugin?.isIncompatible ? text.incompatible : "";
-		const secretName = trackedPlugin?.tokenName || "";
-		const secretValue = secretName ? this.plugin.app.secretStorage.getSecret(secretName) : "";
-		const secretText = secretName && !secretValue ? text.secretMissing(secretName) : "";
-		return `${trackedVersionText}${incompatibleText}${secretText}`.trim();
+		return this.trackedPluginDescriptionLines(trackedPlugin)
+			.map((line) => line.text)
+			.join(" ");
 	}
 
 	private renderTrackedPluginSetting(setting: Setting, repository: string, trackedPlugin?: PluginVersion): void {
@@ -727,6 +712,7 @@ export class BratSettingsTab extends PluginSettingTab {
 						.setTooltip(text.checkAndUpdatePlugin)
 						.onClick(async () => {
 							await this.plugin.betaPlugins.updatePlugin(repository, false, true, false, trackedPlugin?.tokenName || "");
+							this.update();
 						});
 				}
 			});

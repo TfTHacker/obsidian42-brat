@@ -25,6 +25,38 @@ Object.assign(dom.window.DocumentFragment.prototype, {
 		this.appendChild(div);
 		return div;
 	},
+	createEl(this: DocumentFragment, tag: string, options?: { text?: string; href?: string }): HTMLElement {
+		const el = this.ownerDocument.createElement(tag);
+		if (options?.text !== undefined) el.textContent = options.text;
+		if (options?.href) el.setAttribute("href", options.href);
+		this.appendChild(el);
+		return el;
+	},
+	createSpan(this: DocumentFragment, options?: { text?: string }): HTMLSpanElement {
+		const span = this.ownerDocument.createElement("span");
+		if (options?.text !== undefined) span.textContent = options.text;
+		this.appendChild(span);
+		return span;
+	},
+});
+
+Object.assign(dom.window.Element.prototype, {
+	createEl(this: Element, tag: string, options?: { text?: string; href?: string }): HTMLElement {
+		const el = this.ownerDocument.createElement(tag);
+		if (options?.text !== undefined) el.textContent = options.text;
+		if (options?.href) el.setAttribute("href", options.href);
+		this.appendChild(el);
+		return el;
+	},
+	createSpan(this: Element, options?: { text?: string }): HTMLSpanElement {
+		const span = this.ownerDocument.createElement("span");
+		if (options?.text !== undefined) span.textContent = options.text;
+		this.appendChild(span);
+		return span;
+	},
+	appendText(this: Element, text: string): void {
+		this.appendChild(this.ownerDocument.createTextNode(text));
+	},
 });
 
 const GENERAL_SETTING_KEYS = [
@@ -39,6 +71,7 @@ const GENERAL_SETTING_KEYS = [
 interface Definition {
 	type?: string;
 	name?: string;
+	desc?: string;
 	items?: Definition[];
 	control?: { type: string; key?: string };
 	search?: {
@@ -82,11 +115,13 @@ class FakeButton {
 class FakeSetting {
 	readonly settingEl = { addClass: () => {} };
 	readonly buttons: FakeButton[] = [];
+	desc?: { textContent?: string | null };
 
 	setName(): this {
 		return this;
 	}
-	setDesc(): this {
+	setDesc(desc?: { textContent?: string | null }): this {
+		this.desc = desc;
 		return this;
 	}
 	addExtraButton(): this {
@@ -107,6 +142,7 @@ function makePlugin(): BratPlugin {
 		app: {
 			secretStorage: { getSecret: () => "" },
 			setting: { close: () => {}, updatePluginSection: () => {} },
+			plugins: { manifests: {} },
 		},
 		betaPlugins: {
 			displayAddNewPluginModal: () => {},
@@ -129,7 +165,7 @@ afterEach(() => {
 
 test("declarative general settings keep every general toggle including stable-theme preference", () => {
 	const definitions = definitionsFor(makePlugin());
-	const keys = (definitions[0].items ?? []).flatMap((item) => item.control?.key ? [item.control.key] : []);
+	const keys = (definitions[0].items ?? []).flatMap((item) => (item.control?.key ? [item.control.key] : []));
 
 	assert.deepEqual(keys, GENERAL_SETTING_KEYS);
 });
@@ -156,7 +192,10 @@ test("missing-secret and removal plugin buttons use destructive styling", () => 
 
 	const setting = new FakeSetting();
 	repositoryItem.render(setting as unknown as Setting, {} as SettingGroup);
-	assert.deepEqual(setting.buttons.map((button) => button.icon), ["sync", "edit", "cross"]);
+	assert.deepEqual(
+		setting.buttons.map((button) => button.icon),
+		["sync", "edit", "cross"],
+	);
 	for (const button of setting.buttons) {
 		assert.equal(button.destructiveCalls, 1, `${button.icon} must use setDestructive()`);
 		assert.equal(button.warningCalls, 0, `${button.icon} must not use legacy setWarning()`);
@@ -196,4 +235,52 @@ test("legacy display exposes the same general toggles as declarative settings", 
 	}
 
 	assert.deepEqual(changedKeys, GENERAL_SETTING_KEYS);
+});
+
+function withInstalled(plugin: BratPlugin, manifests: Record<string, unknown>): void {
+	(plugin.app as unknown as { plugins: { manifests: Record<string, unknown> } }).plugins = { manifests };
+}
+
+function renderPluginRow(plugin: BratPlugin, repository: string): FakeSetting {
+	const list = definitionsFor(plugin).find((definition) => definition.type === "list");
+	const item = list?.items?.find((entry) => entry.name === repository);
+	assert.ok(item?.render, "tracked repository must have a declarative renderer");
+	const setting = new FakeSetting();
+	item.render(setting as unknown as Setting, {} as SettingGroup);
+	return setting;
+}
+
+test("tracked plugin rows show the installed version in the list description", () => {
+	const plugin = makePlugin();
+	plugin.settings.pluginList = ["owner/example"];
+	plugin.settings.pluginSubListFrozenVersion = [{ repo: "owner/example", version: "latest", pluginId: "example-plugin" }];
+	withInstalled(plugin, {
+		"example-plugin": { id: "example-plugin", name: "Example", version: "1.2.3", minAppVersion: "1.0.0" },
+	});
+
+	const list = definitionsFor(plugin).find((definition) => definition.type === "list");
+	const item = list?.items?.find((entry) => entry.name === "owner/example");
+	assert.ok(item?.desc?.includes("Installed: 1.2.3"), "search text must include the installed version");
+});
+
+test("rendered plugin rows carry the installed version and warn on a frozen mismatch", () => {
+	const plugin = makePlugin();
+	plugin.settings.pluginList = ["owner/example"];
+	plugin.settings.pluginSubListFrozenVersion = [{ repo: "owner/example", version: "1.2.0", pluginId: "example-plugin" }];
+	withInstalled(plugin, {
+		"example-plugin": { id: "example-plugin", name: "Example", version: "1.3.0", minAppVersion: "1.0.0" },
+	});
+
+	const row = renderPluginRow(plugin, "owner/example");
+	assert.ok(row.desc?.textContent?.includes("Tracked version: 1.2.0 (frozen) · Installed: 1.3.0"));
+});
+
+test("a tracked plugin without a stored id renders the unknown state without throwing", () => {
+	const plugin = makePlugin();
+	plugin.settings.pluginList = ["owner/legacy"];
+	withInstalled(plugin, { "example-plugin": { id: "example-plugin", name: "Example", version: "1.2.3", minAppVersion: "1.0.0" } });
+
+	const list = definitionsFor(plugin).find((definition) => definition.type === "list");
+	const item = list?.items?.find((entry) => entry.name === "owner/legacy");
+	assert.ok(item?.desc?.includes("Installed: unknown"));
 });

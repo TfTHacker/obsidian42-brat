@@ -1,9 +1,6 @@
 import type { PluginManifest } from "obsidian";
 
-export type InstalledVersion =
-	| { state: "installed"; version: string }
-	| { state: "missing" }
-	| { state: "unknown" };
+export type InstalledVersion = { state: "installed"; version: string } | { state: "missing" } | { state: "unknown" };
 
 /**
  * Resolves the version installed in the vault for a tracked plugin
@@ -13,10 +10,7 @@ export type InstalledVersion =
  *
  * @returns the installed version, or why it could not be read
  */
-export function installedPluginVersion(
-	manifests: Record<string, PluginManifest>,
-	pluginId: string | undefined,
-): InstalledVersion {
+export function installedPluginVersion(manifests: Record<string, PluginManifest>, pluginId: string | undefined): InstalledVersion {
 	if (!pluginId) return { state: "unknown" };
 	const manifest = manifests[pluginId];
 	return manifest ? { state: "installed", version: manifest.version } : { state: "missing" };

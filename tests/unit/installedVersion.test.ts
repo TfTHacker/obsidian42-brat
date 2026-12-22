@@ -3,8 +3,7 @@ import { test } from "node:test";
 import type { PluginManifest } from "obsidian";
 import { installedPluginVersion } from "../../src/ui/installedVersion";
 
-const manifest = (id: string, version: string): PluginManifest =>
-	({ id, name: id, version, minAppVersion: "1.0.0" }) as PluginManifest;
+const manifest = (id: string, version: string): PluginManifest => ({ id, name: id, version, minAppVersion: "1.0.0" }) as PluginManifest;
 
 test("returns the installed version when the id is recorded and the manifest exists", () => {
 	assert.deepEqual(installedPluginVersion({ "example-plugin": manifest("example-plugin", "1.2.3") }, "example-plugin"), {
