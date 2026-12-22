@@ -7,7 +7,6 @@ export const en = {
 	},
 	settings: {
 		general: {
-			heading: "General",
 			autoEnablePluginsAfterInstallation: {
 				name: "Auto-enable plugins after installation",
 				desc: 'If enabled beta plugins will be automatically enabled after installtion by default. Note: you can toggle this on and off for each plugin in the "add plugin" form.',
@@ -75,7 +74,7 @@ export const en = {
 			validate: "Validate",
 		},
 		betaPluginList: {
-			heading: "Beta plugin list",
+			heading: "Beta plugins",
 			filterPlaceholder: "Filter plugins",
 			emptyState: "No beta plugins added yet.",
 			description: {
@@ -103,7 +102,7 @@ export const en = {
 			copyPluginIdentifier: "Copy plugin identifier",
 		},
 		betaThemeList: {
-			heading: "Beta themes list",
+			heading: "Beta themes",
 			addBetaTheme: "Add beta theme",
 			filterPlaceholder: "Filter themes",
 			emptyState: "No beta themes added yet.",

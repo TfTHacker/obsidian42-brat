@@ -55,17 +55,17 @@ Object.assign(dom.window.HTMLElement.prototype, {
 	},
 });
 
-const PLUGINS_PAGE = "Beta plugin list";
-const THEMES_PAGE = "Beta themes list";
+const PLUGINS_PAGE = "Beta plugins";
+const THEMES_PAGE = "Beta themes";
 const PAGE_NAMES = [PLUGINS_PAGE, THEMES_PAGE, "Monitoring"];
-const LEGACY_GROUP_HEADINGS = [...PAGE_NAMES, "GitHub Personal Access Token"];
+const LEGACY_GROUP_HEADINGS = ["GitHub Personal Access Token", ...PAGE_NAMES];
 
 const GENERAL_SETTING_KEYS = [
 	"enableAfterInstall",
+	"selectLatestPluginVersionByDefault",
 	"updateAtStartup",
 	"updateThemesAtStartup",
 	"preferStableThemeCss",
-	"selectLatestPluginVersionByDefault",
 	"allowIncompatiblePlugins",
 ];
 

@@ -88,6 +88,14 @@ export class BratSettingsTab extends PluginSettingTab {
 				control: { type: "toggle", key: "enableAfterInstall" },
 			},
 			{
+				name: text.general.selectLatestPluginVersionByDefault.name,
+				desc: text.general.selectLatestPluginVersionByDefault.desc,
+				control: {
+					type: "toggle",
+					key: "selectLatestPluginVersionByDefault",
+				},
+			},
+			{
 				name: text.general.autoUpdatePluginsAtStartup.name,
 				desc: text.general.autoUpdatePluginsAtStartup.desc,
 				control: { type: "toggle", key: "updateAtStartup" },
@@ -101,14 +109,6 @@ export class BratSettingsTab extends PluginSettingTab {
 				name: text.general.preferStableThemeCss.name,
 				desc: text.general.preferStableThemeCss.desc,
 				control: { type: "toggle", key: "preferStableThemeCss" },
-			},
-			{
-				name: text.general.selectLatestPluginVersionByDefault.name,
-				desc: text.general.selectLatestPluginVersionByDefault.desc,
-				control: {
-					type: "toggle",
-					key: "selectLatestPluginVersionByDefault",
-				},
 			},
 			{
 				name: text.general.allowIncompatiblePlugins.name,
@@ -180,6 +180,16 @@ export class BratSettingsTab extends PluginSettingTab {
 			});
 
 		new Setting(containerEl)
+			.setName(text.general.selectLatestPluginVersionByDefault.name)
+			.setDesc(text.general.selectLatestPluginVersionByDefault.desc)
+			.addToggle((cb: ToggleComponent) => {
+				cb.setValue(this.plugin.settings.selectLatestPluginVersionByDefault).onChange(async (value: boolean) => {
+					this.plugin.settings.selectLatestPluginVersionByDefault = value;
+					await this.plugin.saveSettings();
+				});
+			});
+
+		new Setting(containerEl)
 			.setName(text.general.autoUpdatePluginsAtStartup.name)
 			.setDesc(text.general.autoUpdatePluginsAtStartup.desc)
 			.addToggle((cb: ToggleComponent) => {
@@ -210,16 +220,6 @@ export class BratSettingsTab extends PluginSettingTab {
 			});
 
 		new Setting(containerEl)
-			.setName(text.general.selectLatestPluginVersionByDefault.name)
-			.setDesc(text.general.selectLatestPluginVersionByDefault.desc)
-			.addToggle((cb: ToggleComponent) => {
-				cb.setValue(this.plugin.settings.selectLatestPluginVersionByDefault).onChange(async (value: boolean) => {
-					this.plugin.settings.selectLatestPluginVersionByDefault = value;
-					await this.plugin.saveSettings();
-				});
-			});
-
-		new Setting(containerEl)
 			.setName(text.general.allowIncompatiblePlugins.name)
 			.setDesc(text.general.allowIncompatiblePlugins.desc)
 			.addToggle((cb: ToggleComponent) => {
@@ -229,6 +229,75 @@ export class BratSettingsTab extends PluginSettingTab {
 				});
 			});
 
+		// Personal access token setting
+		const tokenSection = new SettingGroup(containerEl).setHeading(text.githubPersonalAccessToken.heading);
+
+		let currentTokenValue = "";
+		tokenSection.addSetting((tokenSetting) => {
+			tokenSetting.setName(text.githubPersonalAccessToken.personalAccessToken.name).setDesc(
+				createLink({
+					prependText: text.githubPersonalAccessToken.personalAccessToken.desc.prependText,
+					url: "https://github.com/settings/tokens/new?scopes=public_repo",
+					text: text.githubPersonalAccessToken.personalAccessToken.desc.linkText,
+					appendText: text.githubPersonalAccessToken.personalAccessToken.desc.appendText,
+				}),
+			);
+
+			// Create SecretComponent - displays secret NAME selector
+			this.accessTokenSetting = new SecretComponentClass(this.plugin.app, tokenSetting.controlEl);
+
+			// Set the component to show the current secret name from settings
+			this.accessTokenSetting.setValue(this.plugin.settings.globalTokenName || "").onChange((secretName: string | null) => {
+				void (async () => {
+					// secretName is the NAME of the secret, not the value (can be null when cleared)
+					const normalizedName = secretName?.trim() || "";
+					this.plugin.settings.globalTokenName = normalizedName;
+					await this.plugin.saveSettings();
+
+					// Get the actual token value for validation
+					if (normalizedName) {
+						currentTokenValue = this.plugin.app.secretStorage.getSecret(normalizedName) || "";
+						await this.validateGlobalTokenAndUpdateButton(currentTokenValue);
+					} else {
+						currentTokenValue = "";
+						await this.validateGlobalTokenAndUpdateButton("");
+					}
+				})();
+			});
+
+			// Get initial token value for validation
+			if (this.plugin.settings.globalTokenName) {
+				currentTokenValue = this.plugin.app.secretStorage.getSecret(this.plugin.settings.globalTokenName) || "";
+			}
+
+			tokenSetting
+				.addExtraButton((cb: ExtraButtonComponent) => {
+					cb.setIcon("cross")
+						.setTooltip(text.githubPersonalAccessToken.clearPersonalAccessToken)
+						.onClick(async () => {
+							this.plugin.settings.globalTokenName = "";
+							await this.plugin.saveSettings();
+							this.accessTokenSetting?.setValue("");
+							currentTokenValue = "";
+							await this.validateGlobalTokenAndUpdateButton("");
+						});
+				})
+				.addButton((btn: ButtonComponent) => {
+					this.accessTokenButton = btn;
+
+					btn
+						.setButtonText(text.githubPersonalAccessToken.validate)
+						.setCta()
+						.onClick(async () => {
+							if (currentTokenValue) {
+								await this.validateGlobalTokenAndUpdateButton(currentTokenValue);
+							}
+						});
+				})
+				.then(() => {
+					void this.validateGlobalTokenAndUpdateButton(currentTokenValue);
+				});
+		});
 		const frozenVersions = new Map(this.plugin.settings.pluginSubListFrozenVersion.map((f) => [f.repo, f]));
 		const pluginContainers = new Map<string, { container: HTMLElement; pluginName: string }>();
 
@@ -497,76 +566,6 @@ export class BratSettingsTab extends PluginSettingTab {
 						this.plugin.settings.debuggingMode = value;
 						void this.plugin.saveSettings();
 					});
-				});
-		});
-
-		// Personal access token setting
-		const tokenSection = new SettingGroup(containerEl).setHeading(text.githubPersonalAccessToken.heading);
-
-		let currentTokenValue = "";
-		tokenSection.addSetting((tokenSetting) => {
-			tokenSetting.setName(text.githubPersonalAccessToken.personalAccessToken.name).setDesc(
-				createLink({
-					prependText: text.githubPersonalAccessToken.personalAccessToken.desc.prependText,
-					url: "https://github.com/settings/tokens/new?scopes=public_repo",
-					text: text.githubPersonalAccessToken.personalAccessToken.desc.linkText,
-					appendText: text.githubPersonalAccessToken.personalAccessToken.desc.appendText,
-				}),
-			);
-
-			// Create SecretComponent - displays secret NAME selector
-			this.accessTokenSetting = new SecretComponentClass(this.plugin.app, tokenSetting.controlEl);
-
-			// Set the component to show the current secret name from settings
-			this.accessTokenSetting.setValue(this.plugin.settings.globalTokenName || "").onChange((secretName: string | null) => {
-				void (async () => {
-					// secretName is the NAME of the secret, not the value (can be null when cleared)
-					const normalizedName = secretName?.trim() || "";
-					this.plugin.settings.globalTokenName = normalizedName;
-					await this.plugin.saveSettings();
-
-					// Get the actual token value for validation
-					if (normalizedName) {
-						currentTokenValue = this.plugin.app.secretStorage.getSecret(normalizedName) || "";
-						await this.validateGlobalTokenAndUpdateButton(currentTokenValue);
-					} else {
-						currentTokenValue = "";
-						await this.validateGlobalTokenAndUpdateButton("");
-					}
-				})();
-			});
-
-			// Get initial token value for validation
-			if (this.plugin.settings.globalTokenName) {
-				currentTokenValue = this.plugin.app.secretStorage.getSecret(this.plugin.settings.globalTokenName) || "";
-			}
-
-			tokenSetting
-				.addExtraButton((cb: ExtraButtonComponent) => {
-					cb.setIcon("cross")
-						.setTooltip(text.githubPersonalAccessToken.clearPersonalAccessToken)
-						.onClick(async () => {
-							this.plugin.settings.globalTokenName = "";
-							await this.plugin.saveSettings();
-							this.accessTokenSetting?.setValue("");
-							currentTokenValue = "";
-							await this.validateGlobalTokenAndUpdateButton("");
-						});
-				})
-				.addButton((btn: ButtonComponent) => {
-					this.accessTokenButton = btn;
-
-					btn
-						.setButtonText(text.githubPersonalAccessToken.validate)
-						.setCta()
-						.onClick(async () => {
-							if (currentTokenValue) {
-								await this.validateGlobalTokenAndUpdateButton(currentTokenValue);
-							}
-						});
-				})
-				.then(() => {
-					void this.validateGlobalTokenAndUpdateButton(currentTokenValue);
 				});
 		});
 	}
