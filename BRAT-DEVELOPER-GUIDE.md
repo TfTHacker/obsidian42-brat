@@ -127,6 +127,7 @@ Use this list to manage repositories you added through the command **"add a beta
   - a **frozen** version.
 - A frozen version means BRAT tracks one specific release tag for that repository.
 - Click the **edit** button next to a plugin to change the tracked version and related settings.
+- Each plugin row shows the version BRAT tracks and the version Obsidian has installed, for example **Tracked version: 1.2.0 · Installed: 1.2.0**. The installed version reads **not found** when no installed copy matches, or **unknown** when Obsidian cannot report it.
 - Plugins that track the latest release receive beta versions (releases marked as pre-release on GitHub) by default. To skip those, turn on **Only use stable plugin releases** for all plugins, or set the **Release type** of a single plugin with its **edit** button.
 - Set **Minimum release age (days)** to wait before BRAT installs a new release, for all plugins and themes or for a single one. The age counts from the last time the files of a release changed. If the newest release is too new, BRAT uses the newest one that is old enough. For themes, it waits until the last change to the theme file is old enough. That date comes from the commit, and whoever makes a commit can set its date.
 - To test the next version of a plugin, set its **Release type** to **Betas until the next stable release**. It then gets every beta right away, without the minimum release age. Once a stable release follows a beta, BRAT installs it and switches the plugin to stable releases only.
