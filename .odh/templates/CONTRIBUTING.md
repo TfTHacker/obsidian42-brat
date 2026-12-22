@@ -35,6 +35,23 @@ an approval: approval is a comment from a human, named in the next record.
 Small, unambiguous changes such as typo fixes and documentation-only edits skip
 the gates. Any behaviour change still needs a success criterion and a test.
 
+## Files the harness installed
+
+Installed files carry an `@odh:template <path> v<n>` header. The header alone
+does not say who owns the file now; two kinds exist.
+
+- **Managed files** — `scripts/run-unit-tests.mjs`, `scripts/odh.mjs`,
+  `scripts/odh-vault.mjs`, `scripts/check-pr-tests.mjs`,
+  `tests/e2e/run-obsidian-cli.mjs`, `.github/workflows/pr-tests.yml`. An upgrade
+  replaces a managed file when the shipped version is newer and keeps your copy
+  as `<file>.odh-bak`. Do not edit them by hand; add e2e assertions in
+  `tests/e2e/checks/*.mjs`, never in the runner.
+- **Create-once files** — `tests/mocks/obsidian.ts`,
+  `tests/unit/harness.test.ts`, `tests/e2e/checks/example.mjs`. The harness
+  writes each only when it is missing and never upgrades it. These belong to
+  this repository: extend the mock and the sample test for new unit tests. The
+  header records where a file came from, not who owns it now.
+
 Pull requests that change source without changing tests fail CI. If no test is
 appropriate (pure refactor, docs, config), ask a maintainer for the
 `skip-test-check` label.

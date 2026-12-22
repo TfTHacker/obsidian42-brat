@@ -1,4 +1,4 @@
-// @odh:template tests/e2e/run-obsidian-cli.mjs v4
+// @odh:template tests/e2e/run-obsidian-cli.mjs v5
 /**
  * E2E checks for the plugin against a LIVE Obsidian instance, driven through the
  * Obsidian CLI (`obsidian`). This is layer 2 of the harness: only behaviour that
@@ -9,7 +9,8 @@
  *   1. Only the vault named in `.obsidian-dev-harness.json` (`e2e.vault`) is ever
  *      touched. The script aborts if the resolved vault basename differs.
  *   1. This harness never touches an existing vault. It creates a marked test
- *      vault under the harness root, runs there, and deletes it afterwards.
+ *      vault under the harness root and runs there. The default persistent mode
+ *      keeps that vault between runs; `ephemeral` deletes it afterwards.
  *   2. The CLI exits 0 even on failure, so every command's output is inspected:
  *      a line matching /^\s*Error:/ is a failure.
  *   3. This never runs in CI. It needs desktop Obsidian.

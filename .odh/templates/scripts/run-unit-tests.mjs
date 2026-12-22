@@ -1,4 +1,4 @@
-// @odh:template scripts/run-unit-tests.mjs v2
+// @odh:template scripts/run-unit-tests.mjs v3
 /**
  * Headless unit-test runner for an Obsidian plugin.
  *
@@ -20,7 +20,7 @@
  * A suite that cannot start must never report success.
  */
 import { existsSync, statSync } from "node:fs";
-import { mkdir, readdir, readFile, rm } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
 import path from "node:path";
@@ -30,11 +30,15 @@ const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".."
 
 const argv = process.argv.slice(2);
 const keep = argv.includes("--keep");
-const valueOf = (name) => {
+const valueOf = (name, raw = false) => {
 	const index = argv.indexOf(`--${name}`);
-	return index >= 0 && argv[index + 1] && !argv[index + 1].startsWith("--") ? path.resolve(argv[index + 1]) : null;
+	return index >= 0 && argv[index + 1] && !argv[index + 1].startsWith("--")
+		? raw
+			? argv[index + 1]
+			: path.resolve(argv[index + 1])
+		: null;
 };
-const filter = valueOf("filter");
+const filter = valueOf("filter", true);
 // Local mode: the tests and this runner live outside the repo, so the project
 // root and the test directory are supplied explicitly. `@plugin/x` resolves to
 // `<root>/src/x` — that indirection is what lets a test file live anywhere.
@@ -110,15 +114,31 @@ if (entries.length === 0) {
 
 await rm(outDir, { recursive: true, force: true });
 await mkdir(outDir, { recursive: true });
+const registrationReporter = path.join(outDir, "registration-reporter.mjs");
+const registrationOutput = path.join(outDir, "registrations.txt");
+await writeFile(
+	registrationReporter,
+	`export default async function* registrations(source) {
+	let fileSeen = false;
+	let count = 0;
+	for await (const event of source) {
+		if (event.type !== "test:enqueue") continue;
+		if (!fileSeen) {
+			fileSeen = true;
+			continue;
+		}
+		if (event.data.type === "test") count++;
+	}
+	yield String(count) + "\\n";
+}
+`,
+);
 
 // --- bundle ---------------------------------------------------------------
 const bundles = [];
 const failures = [];
 for (const entry of entries) {
-	const rel = path
-		.relative(unitDir, entry)
-		.replace(/\.test\.(ts|mts)$/, "")
-		.replace(/[\\/]/g, "-");
+	const rel = path.relative(unitDir, entry).replace(/\.test\.(ts|mts)$/, "");
 	const outfile = path.join(outDir, `${rel}.test.mjs`);
 	try {
 		await esbuild.build({
@@ -143,19 +163,15 @@ for (const entry of entries) {
 			sourcemap: "inline",
 			metafile: true,
 		});
-		// Guard against the silent false green: `node --test` reports a bundle
-		// that registers no tests as a passing file, and a bare `describe()` with
-		// no cases also counts as one passing "test". Demand both the runner and
-		// at least one actual test registration in the bundle.
+		// Guard against an unused import that esbuild drops. Test registrations
+		// are counted from node:test events when the bundle runs; source or bundle
+		// text cannot distinguish a real registration from a `.test()` call.
 		const bundled = await readFile(outfile, "utf8");
 		const hasRunner = bundled.includes("node:test");
-		const hasTest = /(\btest|\bit)\s*[.(]/.test(bundled);
-		if (!hasRunner || !hasTest) {
+		if (!hasRunner) {
 			failures.push({
 				file: path.relative(repoRoot, entry),
-				message: !hasRunner
-					? "bundle registers no tests (no `node:test` import survived bundling)"
-					: "bundle imports node:test but registers no test case (only describe/suites)",
+				message: "bundle registers no tests (no `node:test` import survived bundling)",
 			});
 			continue;
 		}
@@ -187,17 +203,34 @@ let totalPassed = 0;
 let totalFailed = 0;
 
 for (const bundle of bundles) {
-	const result = spawnSync(process.execPath, ["--test", "--test-reporter", "spec", bundle], {
-		encoding: "utf8",
-		cwd: repoRoot,
-		maxBuffer: 64 * 1024 * 1024,
-	});
+	const result = spawnSync(
+		process.execPath,
+		[
+			"--test",
+			"--test-reporter",
+			"spec",
+			"--test-reporter-destination",
+			"stdout",
+			"--test-reporter",
+			registrationReporter,
+			"--test-reporter-destination",
+			registrationOutput,
+			bundle,
+		],
+		{
+			encoding: "utf8",
+			cwd: repoRoot,
+			maxBuffer: 64 * 1024 * 1024,
+		},
+	);
 	process.stdout.write(result.stdout ?? "");
 	process.stderr.write(result.stderr ?? "");
 
 	if (result.error) fail(2, `could not start the test runner: ${result.error.message}`);
 	if (result.status === null) fail(2, "test runner was terminated by a signal");
 
+	const registrations = Number(await readFile(registrationOutput, "utf8"));
+	if (!Number.isInteger(registrations)) fail(2, "could not count test registrations");
 	const passed = count(result.stdout, "pass");
 	const failedCount = count(result.stdout, "fail");
 	if (passed !== null) totalPassed += passed;
@@ -207,7 +240,7 @@ for (const bundle of bundles) {
 		exitCode = result.status;
 		continue;
 	}
-	if (passed !== null && passed < 1) {
+	if (registrations < 1) {
 		console.error(
 			`\nEMPTY SUITE: ${path.relative(repoRoot, bundle)} registers no tests. ` +
 				"`node --test` would report it as passing; the harness refuses that.",

@@ -1,4 +1,4 @@
-<!-- odh:begin testing v8 -->
+<!-- odh:begin testing v9 -->
 ## Testing
 
 Two layers, no test framework. Unit tests run headless in Node; UI and
@@ -9,7 +9,7 @@ Choose the cheapest layer that observes the behaviour.
 
 ```bash
 npm run test:unit          # headless, CI-safe, seconds
-npm run test:e2e           # live Obsidian, disposable test vault (desktop only)
+npm run test:e2e           # live Obsidian, managed test vault (desktop only)
 npm run harness:audit      # is the harness complete and current?
 npm run harness:review     # what the community directory's scanner would object to
 ```
@@ -38,7 +38,13 @@ That vendors the harness into `.odh/` and adds the scripts above. Read
 - When the plugin translates its UI, add unit tests for locale key parity and
   for hard-coded UI text. Typecheck alone catches a missing key only in CI steps
   that run it; these tests run under `npm run test:unit` on every pull request.
-  See `references/architecture.md#text-and-translation-guards` for the pattern.
+  Locale key parity: flatten every locale module and compare its keys to the
+  English module; fail on a missing, extra or empty value, and print the key.
+  Hard-coded UI text: scan `src/**/*.ts` for string literals in the properties
+  that render text (`text:`, `setText`, `setName`, `setDesc`, `setPlaceholder`,
+  `setButtonText`, `setTooltip`, `setTitle`); keep a short allowlist of proper
+  names and code tokens, and fail with `file:line`. Error logs, command ids and
+  storage keys are not UI copy.
 - Stub the network with `__registerRequestUrlHandler`. An unstubbed request
   throws on purpose — a test that silently hits the network is a test bug.
 
@@ -47,10 +53,21 @@ That vendors the harness into `.odh/` and adds the scripts above. Read
 - `tests/e2e/run-obsidian-cli.mjs` builds, installs into the configured sandbox
   vault, reloads the plugin, and checks what only a real app can answer: plugin
   load, command registration, settings/modal DOM, persistence across reload.
-- The runner touches only vaults it created: it builds a marked test vault in
-  the harness root (outside the repo, safe to delete), installs this plugin as
-  the only community plugin, and deletes the vault afterwards. It refuses any
-  vault without the `.obsidian/odh-test-vault.json` marker.
+- The runner touches only vaults it created: a marked test vault in the harness
+  root (outside the repo), with this plugin as the only community plugin. It
+  refuses any vault without the `.obsidian/odh-test-vault.json` marker.
+- `e2e.vaultMode` picks the lifecycle. The default is `persistent`: the vault is
+  kept after the run, reused next time, and its content and `data.json`
+  accumulate on purpose, including the notes `e2e.seed` copied from the Sandbox.
+  The run never deletes it. Remove it when you want it gone:
+
+  ```bash
+  npm run test:e2e -- --destroy-vault
+  node scripts/odh-vault.mjs destroy --name odh-e2e-<plugin-id> --restore-previous
+  ```
+
+  `ephemeral` builds a fresh vault every run, deletes it afterwards, and reopens
+  the vault you were working in.
 - Add assertions in `tests/e2e/checks/*.mjs` (`export const checks = [{ name,
   run(ctx) }]`), never by editing the runner: the runner is a managed file.
 - UI checks do not run in CI. Keep them local and deterministic.
