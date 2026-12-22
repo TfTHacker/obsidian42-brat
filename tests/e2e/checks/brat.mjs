@@ -122,7 +122,7 @@ export const checks = [
 		},
 	},
 	{
-		name: "declarative settings root shows the general toggles, the token group and the three pages",
+		name: "declarative settings root shows the general toggles, the token group and the four pages",
 		async run(ctx) {
 			closePanels(ctx);
 			await ctx.sleep(250);
@@ -148,14 +148,14 @@ export const checks = [
 						});
 					})()`,
 				);
-				if (info && info.navigable.length === 3) break;
+				if (info && info.navigable.length === 4) break;
 			}
-			if (!info || info.navigable.length !== 3) ctx.fail(`declarative root did not render its pages: ${JSON.stringify(info)}`);
-			ctx.assertEqual(info.toggles, 6, "general toggles on the root page");
+			if (!info || info.navigable.length !== 4) ctx.fail(`declarative root did not render its pages: ${JSON.stringify(info)}`);
+			ctx.assertEqual(info.toggles, 8, "general toggles on the root page");
 			if (info.headings.indexOf("GitHub Personal Access Token") < 0)
 				ctx.fail(`token group heading missing: ${JSON.stringify(info.headings)}`);
-			ctx.assertEqual(info.navigable.join("|"), "Beta plugins|Beta themes|Monitoring", "page entries on the root");
-			if (!info.values.slice(0, 2).every((value) => /^\d+$/.test(value)))
+			ctx.assertEqual(info.navigable.join("|"), "Beta plugins|Beta themes|CSS snippet list|Monitoring", "page entries on the root");
+			if (!info.values.slice(0, 3).every((value) => /^\d+$/.test(value)))
 				ctx.fail(`page entries must show their count: ${JSON.stringify(info.values)}`);
 			ctx.assertEqual(info.pluginRows, 0, "the plugin list must not be on the root page");
 			closePanels(ctx);
