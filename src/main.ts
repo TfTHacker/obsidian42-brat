@@ -1,6 +1,7 @@
 import type { ObsidianProtocolData } from "obsidian";
 import { Plugin } from "obsidian";
 import BetaPlugins from "./features/BetaPlugins";
+import { snippetsCheckAndUpdate } from "./features/snippets";
 import { themesCheckAndUpdates } from "./features/themes";
 import { migrateTokensToSecretStorage } from "./migrations";
 import type { Settings } from "./settings";
@@ -61,14 +62,21 @@ export default class BratPlugin extends Plugin {
 						// checks running against a dead plugin instance.
 						this.registerInterval(
 							window.setTimeout(() => {
-								void this.betaPlugins.checkForPluginUpdatesAndInstallUpdates(false);
+								void this.betaPlugins.checkForPluginUpdatesAndInstallUpdates(false, false, "startup");
 							}, 60000),
 						);
 					}
 					if (this.settings.updateThemesAtStartup) {
 						this.registerInterval(
 							window.setTimeout(() => {
-								void themesCheckAndUpdates(this, false);
+								void themesCheckAndUpdates(this, false, "startup");
+							}, 120000),
+						);
+					}
+					if (this.settings.updateSnippetsAtStartup) {
+						this.registerInterval(
+							window.setTimeout(() => {
+								void snippetsCheckAndUpdate(this, false);
 							}, 120000),
 						);
 					}

@@ -31,9 +31,7 @@ export interface RequestUrlResponse {
 	arrayBuffer?: ArrayBuffer;
 }
 
-export type RequestUrlHandler = (
-	options: RequestUrlParam,
-) => RequestUrlResponse | Promise<RequestUrlResponse>;
+export type RequestUrlHandler = (options: RequestUrlParam) => RequestUrlResponse | Promise<RequestUrlResponse>;
 
 interface RegisteredHandler {
 	predicate: (url: string) => boolean;
@@ -44,10 +42,7 @@ const handlers: RegisteredHandler[] = [];
 const fallbackHandlers: RegisteredHandler[] = [];
 
 /** Register a requestUrl handler whose predicate matches the request URL. */
-export function __registerRequestUrlHandler(
-	predicate: (url: string) => boolean,
-	handler: RequestUrlHandler,
-): void {
+export function __registerRequestUrlHandler(predicate: (url: string) => boolean, handler: RequestUrlHandler): void {
 	handlers.unshift({ predicate, handler });
 }
 
@@ -63,11 +58,7 @@ export function __resetRequestUrl(): void {
 }
 
 /** Build a synthetic RequestUrlResponse (string body is kept verbatim + JSON-parsed). */
-export function __makeResponse(
-	status: number,
-	body: string | object,
-	headers: Record<string, string> = {},
-): RequestUrlResponse {
+export function __makeResponse(status: number, body: string | object, headers: Record<string, string> = {}): RequestUrlResponse {
 	const text = typeof body === "string" ? body : JSON.stringify(body);
 	let json: unknown;
 	try {
@@ -78,11 +69,8 @@ export function __makeResponse(
 	return { status, headers, text, json };
 }
 
-export async function requestUrl(
-	urlOrOptions: string | RequestUrlParam,
-): Promise<RequestUrlResponse> {
-	const options: RequestUrlParam =
-		typeof urlOrOptions === "string" ? { url: urlOrOptions } : urlOrOptions;
+export async function requestUrl(urlOrOptions: string | RequestUrlParam): Promise<RequestUrlResponse> {
+	const options: RequestUrlParam = typeof urlOrOptions === "string" ? { url: urlOrOptions } : urlOrOptions;
 	for (const { predicate, handler } of handlers) {
 		if (predicate(options.url)) {
 			return await handler(options);
@@ -251,9 +239,17 @@ export interface CapturedToggle {
 	onChange?: (value: boolean) => void | Promise<void>;
 }
 
+export interface CapturedText {
+	value: string;
+	placeholder: string;
+	inputEl: { type: string; min: string; validity: { badInput: boolean }; addEventListener: () => void; addClass: () => void };
+	onChange?: (value: string) => void | Promise<void>;
+}
+
 export interface CapturedSetting {
 	name: string;
 	toggles: CapturedToggle[];
+	texts: CapturedText[];
 }
 
 export const __settingComponents: CapturedSetting[] = [];
@@ -286,7 +282,7 @@ export class ToggleComponent {
 }
 
 export class Setting {
-	private readonly captured: CapturedSetting = { name: "", toggles: [] };
+	private readonly captured: CapturedSetting = { name: "", toggles: [], texts: [] };
 
 	constructor(_el: unknown) {
 		__settingComponents.push(this.captured);
@@ -305,10 +301,13 @@ export class Setting {
 		callback(new ToggleComponent(toggle));
 		return this;
 	}
-	addButton(): this {
+	addText(callback: (component: TextComponent) => void): this {
+		const text = newCapturedText();
+		this.captured.texts.push(text);
+		callback(new TextComponent(text));
 		return this;
 	}
-	addText(): this {
+	addButton(): this {
 		return this;
 	}
 	setHeading(): this {
@@ -366,7 +365,40 @@ export class FuzzySuggestModal<T> {
 		this.scope = { register: () => {} };
 	}
 }
-export class TextComponent {}
+function newCapturedText(): CapturedText {
+	return {
+		value: "",
+		placeholder: "",
+		inputEl: { type: "text", min: "", validity: { badInput: false }, addEventListener: () => {}, addClass: () => {} },
+	};
+}
+
+export class TextComponent {
+	readonly inputEl: CapturedText["inputEl"];
+	private readonly captured: CapturedText;
+
+	constructor(captured: CapturedText = newCapturedText()) {
+		this.captured = captured;
+		this.inputEl = captured.inputEl;
+	}
+
+	setPlaceholder(placeholder: string): this {
+		this.captured.placeholder = placeholder;
+		return this;
+	}
+
+	setValue(value: string): this {
+		this.captured.value = value;
+		return this;
+	}
+
+	onChange(handler: (value: string) => void | Promise<void>): this {
+		this.captured.onChange = handler;
+		return this;
+	}
+}
+
+export class SearchComponent {}
 
 export class TFile {}
 
@@ -395,16 +427,14 @@ interface ContainsPolyfill {
 
 const arrayProto = Array.prototype as unknown as ContainsPolyfill;
 if (typeof arrayProto.contains !== "function") {
-	(arrayProto as unknown as { contains(item: unknown): boolean }).contains =
-		function (this: unknown[], item: unknown): boolean {
-			return this.includes(item);
-		};
+	(arrayProto as unknown as { contains(item: unknown): boolean }).contains = function (this: unknown[], item: unknown): boolean {
+		return this.includes(item);
+	};
 }
 
 const stringProto = String.prototype as unknown as ContainsPolyfill;
 if (typeof stringProto.contains !== "function") {
-	(stringProto as unknown as { contains(search: unknown): boolean }).contains =
-		function (this: string, search: string): boolean {
-			return this.includes(search);
-		};
+	(stringProto as unknown as { contains(search: unknown): boolean }).contains = function (this: string, search: string): boolean {
+		return this.includes(search);
+	};
 }

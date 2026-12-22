@@ -1,11 +1,15 @@
 import type {} from "@obsidian-typings/obsidian-public-1.13.4";
 import type { SettingTab } from "obsidian";
+import { requireApiVersion } from "obsidian";
 import type { GraduatedPlugin } from "../features/BetaPlugins";
 import type { CommunityPlugin, CommunityTheme } from "../features/githubUtils";
 import { grabCommmunityPluginList, grabCommmunityThemesList } from "../features/githubUtils";
+import { snippetsCheckAndUpdate } from "../features/snippets";
 import { themesCheckAndUpdates } from "../features/themes";
+import { isAllowedByPause } from "../features/updatePause";
 import type BratPlugin from "../main";
 import { toastMessage } from "../utils/notifications";
+import AddNewSnippet from "./AddNewSnippet";
 import AddNewTheme from "./AddNewTheme";
 import type { SuggesterItem } from "./GenericFuzzySuggester";
 import { GenericFuzzySuggester } from "./GenericFuzzySuggester";
@@ -60,6 +64,7 @@ export default class PluginCommands {
 						const frozen = frozenVersions.get(repo);
 						return !frozen?.version || frozen.version === "latest";
 					})
+					.filter((repo) => isAllowedByPause(this.plugin, "plugin", repo, "manual"))
 					.map((repo) => {
 						return {
 							display: repo,
@@ -90,7 +95,7 @@ export default class PluginCommands {
 					this.plugin.settings.pluginSubListFrozenVersion.filter((f) => f.version && f.version !== "latest").map((f) => f.repo),
 				);
 				const pluginList: SuggesterItem[] = Object.values(this.plugin.settings.pluginList)
-					.filter((f) => !frozenVersionRepos.has(f))
+					.filter((f) => !frozenVersionRepos.has(f) && isAllowedByPause(this.plugin, "plugin", f, "manual"))
 					.map((m) => {
 						return { display: m, info: m };
 					});
@@ -293,6 +298,27 @@ export default class PluginCommands {
 			},
 		},
 		{
+			id: "addSnippet",
+			icon: "BratIcon",
+			name: "Snippets: Add a CSS snippet from a GitHub repository",
+			showInRibbon: true,
+			callback: () => {
+				new AddNewSnippet(this.plugin, false, () => {
+					// Obsidian 1.13 and later keep the list until it is updated
+					if (requireApiVersion("1.13.0")) this.plugin.settingsTab.update();
+				}).open();
+			},
+		},
+		{
+			id: "updateSnippets",
+			icon: "BratIcon",
+			name: "Snippets: Update CSS snippets",
+			showInRibbon: true,
+			callback: async () => {
+				await snippetsCheckAndUpdate(this.plugin, true);
+			},
+		},
+		{
 			id: "removeGraduatedFromBrat",
 			icon: "BratIcon",
 			name: "Plugins: Remove a graduated plugin from BRAT (keep installed)",
@@ -328,7 +354,12 @@ export default class PluginCommands {
 					toastMessage(this.plugin, "No graduated plugins found. All BRAT plugins are still in beta.", 5);
 					return;
 				}
-				const pluginList: SuggesterItem[] = graduated.map((p: GraduatedPlugin) => ({
+				const updatable = graduated.filter((p: GraduatedPlugin) => isAllowedByPause(this.plugin, "plugin", p.repo, "manual"));
+				if (updatable.length === 0) {
+					toastMessage(this.plugin, "Updates are paused for all graduated plugins.", 5);
+					return;
+				}
+				const pluginList: SuggesterItem[] = updatable.map((p: GraduatedPlugin) => ({
 					display: `${p.repo} (installed: ${p.installedVersion} → stable: ${p.stableVersion})`,
 					info: p.repo,
 				}));

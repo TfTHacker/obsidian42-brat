@@ -21,6 +21,10 @@ export const ja = {
 				name: "起動時に Beta テーマを自動更新",
 				desc: "有効にすると、Obsidian の起動時にすべての Beta テーマの更新を確認します。",
 			},
+			autoUpdateSnippetsAtStartup: {
+				name: "起動時に CSS スニペットを自動更新",
+				desc: "有効にすると、Obsidian の起動時に下の一覧にあるすべての CSS スニペットの更新を確認します。",
+			},
 			preferStableThemeCss: {
 				name: "安定版のテーマファイルを優先",
 				desc: "有効にすると、BRAT はテーマのインストールと更新で theme.css を優先します。theme.css がない場合は theme-beta.css を使用します。",
@@ -28,6 +32,10 @@ export const ja = {
 			selectLatestPluginVersionByDefault: {
 				name: "既定で最新のプラグインバージョンを選択",
 				desc: "有効にすると、新しいプラグインを追加するときに最新バージョンが既定で選択されます。",
+			},
+			stableReleasesOnly: {
+				name: "安定版のプラグインリリースのみを使用",
+				desc: "有効にすると、BRAT はプラグインのインストールと更新でベータ版（GitHub でプレリリースとされているもの）をスキップします。プラグインごとの設定は編集ボタンから変更できます。インストール済みのベータ版は、より新しい安定版が公開されるまで維持されます。",
 			},
 			allowIncompatiblePlugins: {
 				name: "互換性のないプラグインを許可",
@@ -90,6 +98,9 @@ export const ja = {
 			addBetaPlugin: "Beta プラグインを追加",
 			trackedVersion: (version: string, frozen: boolean): string =>
 				` 追跡中のバージョン：${version === "latest" ? "最新バージョン" : version}${frozen ? "（固定）" : ""}`,
+			stableOnly: "（安定版のみ）",
+			includesBeta: "（ベータ版を含む）",
+			betaUntilStable: "（次の安定版までベータ版）",
 			installedVersion: (version: string): string => `インストール済み：${version}`,
 			installedMissing: "インストール済み：見つかりません",
 			installedUnknown: "インストール済み：不明",
@@ -114,9 +125,58 @@ export const ja = {
 			confirmRemoval: "もう一度クリックして削除を確認",
 			copyThemeIdentifier: "テーマ識別子をコピー",
 		},
+		pauseUpdates: {
+			pause: "更新を一時停止",
+			changePause: "更新は一時停止中：変更",
+			isPaused: "更新は一時停止中です",
+			paused: "（更新停止中）",
+		},
+		snippetList: {
+			heading: "CSS スニペット一覧",
+			add: "CSS スニペットを追加",
+			filterPlaceholder: "スニペットを絞り込み",
+			emptyState: "CSS スニペットはまだ追加されていません。",
+			remove: "このスニペットを BRAT から削除",
+			confirmRemoval: "もう一度クリックして削除を確認",
+		},
 		copyIdentifier: {
 			copied: (identifier: string): string => `コピーしました：${identifier}`,
 			failed: "識別子のコピーに失敗しました。クリップボードの権限を確認してください。",
+		},
+	},
+	releaseAge: {
+		name: "リリースの最小経過日数",
+		globalDesc:
+			"BRAT は、公開からこの日数以上経過したリリースのみをインストールします。問題のあるリリースや乗っ取られたリリースに気付く時間を確保できます。最新のものが新しすぎる場合、プラグインには条件を満たす中で最新のものを使用します。プラグインやテーマごとに別の日数を設定できます。0 で無効になります。",
+		pluginDesc: "この日数以上経過したリリースのみを受け取ります。空欄の場合は既定値を使用します。",
+		themeDesc: "最後の変更からこの日数以上経過した場合にのみ、このテーマを更新します。空欄の場合は既定値を使用します。",
+		useDefault: (days: number): string => `既定（${days}）`,
+		ownAge: (days: number): string => `（最小経過日数：${days} 日）`,
+	},
+	pauseUpdatesModal: {
+		title: (repository: string): string => `更新を一時停止：${repository}`,
+		pause: {
+			name: "更新を一時停止",
+			desc: "一時停止を解除するまで、BRAT はこの項目を更新しません。",
+		},
+		exceptionsHeading: "引き続き許可する操作",
+		exceptions: {
+			startup: {
+				name: "起動時の確認",
+				desc: "BRAT が起動時に更新を確認するときに更新します。",
+			},
+			updateAll: {
+				name: "すべて更新",
+				desc: "すべてを更新するコマンドの対象に含めます。",
+			},
+			manual: {
+				name: "手動での更新",
+				desc: "更新ボタンと、単一のプラグインを更新または再インストールするコマンドを引き続き使用できます。",
+			},
+			notices: {
+				name: "通知",
+				desc: "更新の確認のみを行ったときの新しいバージョンと、コミュニティストアへの公開を通知します。",
+			},
 		},
 	},
 	addBetaPluginModal: {
@@ -159,6 +219,13 @@ export const ja = {
 			selectVersionEllipsis: "バージョンを選択...",
 			latestVersion: "最新バージョン",
 			prereleaseSuffix: "（プレリリース）",
+			releaseTypeName: "リリースの種類",
+			releaseTypeDesc:
+				"このプラグインでベータ版も受け取るかどうかを選択します。次のバージョンを試すには、安定版が出るまでベータ版をすぐに受け取り、その後は安定版のみに戻す設定を選べます。",
+			releaseTypeDefault: (stableOnly: boolean): string => `既定（${stableOnly ? "安定版のみ" : "ベータ版を含む"}）`,
+			releaseTypeStable: "安定版のみ",
+			releaseTypeBeta: "ベータ版を含む",
+			releaseTypeBetaUntilStable: "次の安定版までベータ版",
 			useLatestName: "常に最新バージョンを使用",
 			useLatestDesc: "このプラグインを最新リリースに保ち、自動的に更新します。オフにすると、一覧から特定のバージョンを固定できます。",
 		},
@@ -186,6 +253,42 @@ export const ja = {
 		updated: (themeName: string, repository: string): string => `${repository} からテーマ ${themeName} を更新しました。`,
 		removed: (repository: string): string =>
 			`${repository} を BRAT のテーマ一覧から削除したため、今後は更新されません。ただし、テーマファイル自体は Vault に残ります。削除するには、設定 > 外観 からテーマを削除してください。`,
+	},
+	addSnippetModal: {
+		title: "CSS スニペットを追加",
+		address: "GitHub のリンク",
+		addressDesc: ".css ファイルへのリンク。リポジトリを入力すると、その .css ファイルから選択できます。",
+	},
+	pickSnippetsModal: {
+		title: "CSS スニペットを選択",
+		selectAll: "すべて選択",
+		alreadyInList: "すでに一覧にあります",
+		add: (count: number): string => `選択した項目を追加 (${count})`,
+	},
+	snippetMessages: {
+		installing: "CSS スニペットをインストールしています",
+		installedCount: (installed: number, total: number): string =>
+			`インストールして有効にした CSS スニペット：${total} 件中 ${installed} 件`,
+		moreProblems: (count: number): string => `その他の問題：${count} 件。開発者コンソールを確認してください。`,
+		invalidAddress: "GitHub リポジトリまたは .css ファイルへのリンクではありません。",
+		unsafeName: (label: string): string => `${label}: ファイル名が長すぎるか、使用できない文字が含まれています。`,
+		alreadyInList: "このスニペットはすでに一覧にあります。",
+		sameFileName: (fileName: string, other: string): string =>
+			`BRAT はすでに ${fileName} という名前のスニペットを管理しています：${other}。先に一覧から削除してください。`,
+		notFound: (label: string): string => `${label} をダウンロードできませんでした。`,
+		noCssFiles: (repository: string): string => `${repository} には .css ファイルがありません。`,
+		overwriteTitle: "スニペットを上書きしますか？",
+		overwrite: (fileName: string, label: string): string =>
+			`Vault には ${fileName} という名前の別のスニペットがすでにあります。${label} に置き換えますか？現在の内容は失われます。`,
+		overwriteButton: "上書き",
+		installed: (label: string): string => `${label} をインストールして有効にしました。`,
+		updated: (label: string): string => `${label} を更新しました。`,
+		editedLocally: (label: string): string =>
+			`${label} には更新がありますが、Vault 内のファイルが変更されているため更新しませんでした。更新するには、BRAT の一覧からスニペットを削除して、もう一度追加してください。`,
+		checking: "CSS スニペットの更新を確認しています",
+		checked: "すべての CSS スニペットを確認しました。",
+		removed: (label: string): string =>
+			`${label} を BRAT の一覧から削除したため、今後は更新されません。ファイルは Vault に残ります。無効にするには、設定 > 外観 を開いてください。`,
 	},
 	versionSuggestModal: {
 		title: "バージョンを選択",

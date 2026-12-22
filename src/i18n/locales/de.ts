@@ -21,6 +21,10 @@ export const de = {
 				name: "Beta-Themes beim Start automatisch aktualisieren",
 				desc: "Wenn aktiviert, prüft BRAT bei jedem Start von Obsidian alle Beta-Themes auf Updates.",
 			},
+			autoUpdateSnippetsAtStartup: {
+				name: "CSS-Snippets beim Start automatisch aktualisieren",
+				desc: "Wenn aktiviert, prüft BRAT bei jedem Start von Obsidian alle CSS-Snippets in der Liste unten auf Updates.",
+			},
 			preferStableThemeCss: {
 				name: "Stabile Theme-Dateien bevorzugen",
 				desc: "Wenn aktiviert, verwendet BRAT beim Installieren und Aktualisieren von Themes zuerst theme.css. Falls diese Datei fehlt, wird theme-beta.css verwendet.",
@@ -28,6 +32,10 @@ export const de = {
 			selectLatestPluginVersionByDefault: {
 				name: "Neueste Plugin-Version standardmäßig auswählen",
 				desc: "Wenn aktiviert, wird beim Hinzufügen eines neuen Plugins standardmäßig die neueste Version ausgewählt.",
+			},
+			stableReleasesOnly: {
+				name: "Nur stabile Plugin-Versionen verwenden",
+				desc: "Wenn aktiviert, überspringt BRAT beim Installieren und Aktualisieren von Plugins Beta-Versionen (auf GitHub als Pre-Release markiert). Über die Schaltfläche „Bearbeiten“ kannst du das für jedes Plugin einzeln festlegen. Eine installierte Beta bleibt, bis eine neuere stabile Version verfügbar ist.",
 			},
 			allowIncompatiblePlugins: {
 				name: "Inkompatible Plugins erlauben",
@@ -92,6 +100,9 @@ export const de = {
 			addBetaPlugin: "Beta-Plugin hinzufügen",
 			trackedVersion: (version: string, frozen: boolean): string =>
 				` Verfolgte Version: ${version === "latest" ? "neueste Version" : version} ${frozen ? "(fixiert)" : ""}`,
+			stableOnly: " (nur stabile Versionen)",
+			includesBeta: " (mit Beta-Versionen)",
+			betaUntilStable: " (Betas bis zur nächsten stabilen Version)",
 			installedVersion: (version: string): string => `Installiert: ${version}`,
 			installedMissing: "Installiert: nicht gefunden",
 			installedUnknown: "Installiert: unbekannt",
@@ -116,9 +127,59 @@ export const de = {
 			confirmRemoval: "Zum Bestätigen erneut klicken",
 			copyThemeIdentifier: "Theme-Kennung kopieren",
 		},
+		pauseUpdates: {
+			pause: "Updates pausieren",
+			changePause: "Updates pausiert: ändern",
+			isPaused: "Updates sind pausiert",
+			paused: " (Updates pausiert)",
+		},
+		snippetList: {
+			heading: "CSS-Snippet-Liste",
+			add: "CSS-Snippet hinzufügen",
+			filterPlaceholder: "Snippets filtern",
+			emptyState: "Noch keine CSS-Snippets hinzugefügt.",
+			remove: "Dieses Snippet aus BRAT entfernen",
+			confirmRemoval: "Zum Bestätigen erneut klicken",
+		},
 		copyIdentifier: {
 			copied: (identifier: string): string => `Kopiert: ${identifier}`,
 			failed: "Kennung konnte nicht kopiert werden. Bitte prüfe die Clipboard-Berechtigungen.",
+		},
+	},
+	releaseAge: {
+		name: "Mindestalter von Versionen (Tage)",
+		globalDesc:
+			"BRAT installiert nur Versionen, die mindestens so viele Tage alt sind. So bleibt Zeit, um fehlerhafte oder manipulierte Versionen zu bemerken. Ist die neueste zu neu, erhalten Plugins die neueste, die alt genug ist. Für jedes Plugin und Theme kannst du eine andere Zahl festlegen. 0 schaltet dies aus.",
+		pluginDesc: "Nur Versionen erhalten, die mindestens so viele Tage alt sind. Leer lassen, um den Standard zu verwenden.",
+		themeDesc:
+			"Dieses Theme nur aktualisieren, wenn seine letzte Änderung mindestens so viele Tage alt ist. Leer lassen, um den Standard zu verwenden.",
+		useDefault: (days: number): string => `Standard (${days})`,
+		ownAge: (days: number): string => ` (Mindestalter: ${days} Tage)`,
+	},
+	pauseUpdatesModal: {
+		title: (repository: string): string => `Updates pausieren: ${repository}`,
+		pause: {
+			name: "Updates pausieren",
+			desc: "BRAT aktualisiert diesen Eintrag nicht mehr, bis du die Pause beendest.",
+		},
+		exceptionsHeading: "Weiterhin erlauben",
+		exceptions: {
+			startup: {
+				name: "Prüfung beim Start",
+				desc: "Aktualisieren, wenn BRAT beim Start nach Updates sucht.",
+			},
+			updateAll: {
+				name: "Alle aktualisieren",
+				desc: "Einbeziehen, wenn du einen Befehl zum Aktualisieren aller Einträge ausführst.",
+			},
+			manual: {
+				name: "Manuell aktualisieren",
+				desc: "Die Schaltfläche zum Aktualisieren und die Befehle zum Aktualisieren oder Neuinstallieren eines einzelnen Plugins bleiben verfügbar.",
+			},
+			notices: {
+				name: "Hinweise",
+				desc: "Über neue Versionen informieren, wenn nur nach Updates gesucht wird, und wenn das Plugin in den Community-Store aufgenommen wird.",
+			},
 		},
 	},
 	addBetaPluginModal: {
@@ -160,6 +221,13 @@ export const de = {
 			selectVersionEllipsis: "Version auswählen...",
 			latestVersion: "Neueste Version",
 			prereleaseSuffix: "(Vorabversion)",
+			releaseTypeName: "Versionstyp",
+			releaseTypeDesc:
+				"Lege fest, ob dieses Plugin auch Beta-Versionen erhält. Um die nächste Version auszuprobieren, erhalte Betas sofort bis zu ihrer stabilen Version, danach wieder nur stabile Versionen.",
+			releaseTypeDefault: (stableOnly: boolean): string => `Standard (${stableOnly ? "nur stabile Versionen" : "mit Beta-Versionen"})`,
+			releaseTypeStable: "Nur stabile Versionen",
+			releaseTypeBeta: "Beta-Versionen einschließen",
+			releaseTypeBetaUntilStable: "Betas bis zur nächsten stabilen Version",
 			useLatestName: "Immer die neueste Version verwenden",
 			useLatestDesc:
 				"Hält dieses Plugin auf der neuesten Version und aktualisiert es automatisch. Deaktivieren, um eine bestimmte Version aus der Liste festzulegen.",
@@ -190,6 +258,41 @@ export const de = {
 		updated: (themeName: string, repository: string): string => `Theme ${themeName} wurde aus ${repository} aktualisiert.`,
 		removed: (repository: string): string =>
 			`${repository} wurde aus der BRAT-Theme-Liste entfernt und wird nicht mehr aktualisiert. Die Theme-Dateien sind jedoch weiterhin im Vault vorhanden. Um sie zu entfernen, öffne Einstellungen > Erscheinungsbild und entferne das Theme dort.`,
+	},
+	addSnippetModal: {
+		title: "CSS-Snippet hinzufügen",
+		address: "GitHub-Link",
+		addressDesc: "Link zu einer .css-Datei. Oder gib ein Repository ein, um eine seiner .css-Dateien auszuwählen.",
+	},
+	pickSnippetsModal: {
+		title: "CSS-Snippets auswählen",
+		selectAll: "Alle auswählen",
+		alreadyInList: "Bereits in der Liste",
+		add: (count: number): string => `Ausgewählte hinzufügen (${count})`,
+	},
+	snippetMessages: {
+		installing: "CSS-Snippets werden installiert",
+		installedCount: (installed: number, total: number): string => `Installierte und aktivierte CSS-Snippets: ${installed} von ${total}`,
+		moreProblems: (count: number): string => `Weitere Probleme: ${count}. Siehe Entwicklerkonsole.`,
+		invalidAddress: "Das ist kein Link zu einem GitHub-Repository oder einer .css-Datei.",
+		unsafeName: (label: string): string => `${label}: Der Dateiname ist zu lang oder enthält nicht erlaubte Zeichen.`,
+		alreadyInList: "Dieses Snippet ist bereits in der Liste.",
+		sameFileName: (fileName: string, other: string): string =>
+			`BRAT verwaltet bereits ein Snippet namens ${fileName}: ${other}. Entferne es zuerst aus der Liste.`,
+		notFound: (label: string): string => `${label} konnte nicht heruntergeladen werden.`,
+		noCssFiles: (repository: string): string => `${repository} enthält keine .css-Dateien.`,
+		overwriteTitle: "Snippet überschreiben?",
+		overwrite: (fileName: string, label: string): string =>
+			`Dein Vault enthält bereits ein anderes Snippet namens ${fileName}. Möchtest du es durch ${label} ersetzen? Deine Version geht dabei verloren.`,
+		overwriteButton: "Überschreiben",
+		installed: (label: string): string => `${label} wurde installiert und aktiviert.`,
+		updated: (label: string): string => `${label} wurde aktualisiert.`,
+		editedLocally: (label: string): string =>
+			`Für ${label} gibt es ein Update. Da du die Datei in deinem Vault geändert hast, wurde sie nicht aktualisiert. Um das Update zu erhalten, entferne das Snippet aus der BRAT-Liste und füge es erneut hinzu.`,
+		checking: "CSS-Snippets werden auf Updates geprüft",
+		checked: "Alle CSS-Snippets wurden geprüft.",
+		removed: (label: string): string =>
+			`${label} wurde aus der BRAT-Liste entfernt und wird nicht mehr aktualisiert. Die Datei ist weiterhin in deinem Vault. Zum Deaktivieren öffne Einstellungen > Erscheinungsbild.`,
 	},
 	versionSuggestModal: {
 		title: "Version auswählen",

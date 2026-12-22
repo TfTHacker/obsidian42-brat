@@ -13,14 +13,20 @@ import type {
 } from "obsidian";
 import { PluginSettingTab, SecretComponent as SecretComponentClass, Setting, SettingGroup } from "obsidian";
 import { type GitHubTokenInfo, validateGitHubToken } from "../features/githubUtils";
+import { getSnippetLabel, getSnippetUrl, snippetDelete } from "../features/snippets";
 import { themeDelete } from "../features/themes";
+import { getUpdatePause, isAllowedByPause } from "../features/updatePause";
 import { getTranslations } from "../i18n";
 import type BratPlugin from "../main";
-import type { Settings as BratPluginSettings, PluginVersion, ThemeInforamtion } from "../settings";
+import type { Settings as BratPluginSettings, PluginVersion, SnippetInformation, ThemeInforamtion, UpdatePause } from "../settings";
 import { toastMessage } from "../utils/notifications";
 import { createGitHubResourceLink, createLink } from "../utils/utils";
+import AddNewSnippet from "./AddNewSnippet";
 import AddNewTheme from "./AddNewTheme";
 import { type InstalledVersion, installedPluginVersion } from "./installedVersion";
+import PauseUpdatesModal from "./PauseUpdatesModal";
+import { addReleaseAgeInput } from "./releaseAgeInput";
+import ThemeReleaseAgeModal from "./ThemeReleaseAgeModal";
 import { type DescriptionLine, describeTrackedPlugin } from "./trackedPluginDescription";
 
 type BratSettingsKey = Extract<keyof BratPluginSettings, string>;
@@ -74,6 +80,7 @@ export class BratSettingsTab extends PluginSettingTab {
 			},
 			this.createPluginPageDefinition(),
 			this.createThemePageDefinition(),
+			this.createSnippetPageDefinition(),
 			this.createMonitoringPageDefinition(),
 		];
 	}
@@ -106,14 +113,31 @@ export class BratSettingsTab extends PluginSettingTab {
 				control: { type: "toggle", key: "updateThemesAtStartup" },
 			},
 			{
+				name: text.general.autoUpdateSnippetsAtStartup.name,
+				desc: text.general.autoUpdateSnippetsAtStartup.desc,
+				control: { type: "toggle", key: "updateSnippetsAtStartup" },
+			},
+			{
 				name: text.general.preferStableThemeCss.name,
 				desc: text.general.preferStableThemeCss.desc,
 				control: { type: "toggle", key: "preferStableThemeCss" },
 			},
 			{
+				name: text.general.stableReleasesOnly.name,
+				desc: text.general.stableReleasesOnly.desc,
+				control: { type: "toggle", key: "stableReleasesOnly" },
+			},
+			{
 				name: text.general.allowIncompatiblePlugins.name,
 				desc: text.general.allowIncompatiblePlugins.desc,
 				control: { type: "toggle", key: "allowIncompatiblePlugins" },
+			},
+			{
+				name: getTranslations().releaseAge.name,
+				desc: getTranslations().releaseAge.globalDesc,
+				render: (setting) => {
+					this.renderReleaseAgeSetting(setting);
+				},
 			},
 		];
 	}
@@ -210,11 +234,31 @@ export class BratSettingsTab extends PluginSettingTab {
 			});
 
 		new Setting(containerEl)
+			.setName(text.general.autoUpdateSnippetsAtStartup.name)
+			.setDesc(text.general.autoUpdateSnippetsAtStartup.desc)
+			.addToggle((cb: ToggleComponent) => {
+				cb.setValue(this.plugin.settings.updateSnippetsAtStartup).onChange(async (value: boolean) => {
+					this.plugin.settings.updateSnippetsAtStartup = value;
+					await this.plugin.saveSettings();
+				});
+			});
+
+		new Setting(containerEl)
 			.setName(text.general.preferStableThemeCss.name)
 			.setDesc(text.general.preferStableThemeCss.desc)
 			.addToggle((cb: ToggleComponent) => {
 				cb.setValue(this.plugin.settings.preferStableThemeCss).onChange(async (value: boolean) => {
 					this.plugin.settings.preferStableThemeCss = value;
+					await this.plugin.saveSettings();
+				});
+			});
+
+		new Setting(containerEl)
+			.setName(text.general.stableReleasesOnly.name)
+			.setDesc(text.general.stableReleasesOnly.desc)
+			.addToggle((cb: ToggleComponent) => {
+				cb.setValue(this.plugin.settings.stableReleasesOnly).onChange(async (value: boolean) => {
+					this.plugin.settings.stableReleasesOnly = value;
 					await this.plugin.saveSettings();
 				});
 			});
@@ -228,6 +272,10 @@ export class BratSettingsTab extends PluginSettingTab {
 					await this.plugin.saveSettings();
 				});
 			});
+
+		this.renderReleaseAgeSetting(
+			new Setting(containerEl).setName(getTranslations().releaseAge.name).setDesc(getTranslations().releaseAge.globalDesc),
+		);
 
 		// Personal access token setting
 		const tokenSection = new SettingGroup(containerEl).setHeading(text.githubPersonalAccessToken.heading);
@@ -341,7 +389,7 @@ export class BratSettingsTab extends PluginSettingTab {
 				const isSecretMissing = Boolean(secretName && !secretValue);
 
 				// eslint-disable-next-line obsidianmd/prefer-active-doc -- BRAT compatibility: activeDocument breaks settings description rendering
-				const pluginDescription = this.createTrackedPluginDescriptionFragment(bp);
+				const pluginDescription = this.createTrackedPluginDescriptionFragment(p, bp);
 
 				pluginSettingContainer.setName(createGitHubResourceLink(p)).setDesc(pluginDescription);
 
@@ -368,15 +416,19 @@ export class BratSettingsTab extends PluginSettingTab {
 							// Token name configured but secret missing: make button red, disabled, and show informative tooltip
 							btn.setIcon("sync").setTooltip(text.betaPluginList.secretMissingTooltip(secretName)).setWarning().setDisabled(true);
 						} else {
+							const canUpdate = isAllowedByPause(this.plugin, "plugin", p, "manual");
 							btn
 								.setIcon("sync")
-								.setTooltip(text.betaPluginList.checkAndUpdatePlugin)
+								.setTooltip(canUpdate ? text.betaPluginList.checkAndUpdatePlugin : text.pauseUpdates.isPaused)
+								.setDisabled(!canUpdate)
 								.onClick(async () => {
 									await this.plugin.betaPlugins.updatePlugin(p, false, true, false, bp?.tokenName || "");
 								});
 						}
 					});
 				}
+
+				this.addPauseButton(pluginSettingContainer, "plugin", p, () => this.redisplay());
 
 				// Container for the edit and removal buttons
 				pluginSettingContainer
@@ -454,7 +506,9 @@ export class BratSettingsTab extends PluginSettingTab {
 
 		for (const bp of this.plugin.settings.themesList) {
 			betaThemeGroup.addSetting((themeSettingContainer) => {
-				themeSettingContainer.setName(createGitHubResourceLink(bp.repo));
+				themeSettingContainer
+					.setName(createGitHubResourceLink(bp.repo))
+					.setDesc((this.createReleaseAgeText(bp.minimumReleaseAgeDays) + this.createPausedText("theme", bp.repo)).trim());
 
 				const containerElement = themeSettingContainer.settingEl;
 				containerElement.addClass("brat-theme-item");
@@ -472,6 +526,9 @@ export class BratSettingsTab extends PluginSettingTab {
 						});
 				});
 
+				this.addThemeReleaseAgeButton(themeSettingContainer, bp, () => this.redisplay());
+				this.addPauseButton(themeSettingContainer, "theme", bp.repo, () => this.redisplay());
+
 				themeSettingContainer.addButton((btn: ButtonComponent) => {
 					btn
 						.setIcon("cross")
@@ -488,6 +545,23 @@ export class BratSettingsTab extends PluginSettingTab {
 							}
 						});
 				});
+			});
+		}
+
+		const snippetGroup = new SettingGroup(containerEl).setHeading(text.snippetList.heading);
+		snippetGroup.addSetting((setting) => {
+			setting.addButton((cb: ButtonComponent) => {
+				cb.setButtonText(text.snippetList.add)
+					.setCta()
+					.onClick(() => {
+						this.plugin.app.setting.close();
+						new AddNewSnippet(this.plugin).open();
+					});
+			});
+		});
+		for (const snippet of this.plugin.settings.snippetsList) {
+			snippetGroup.addSetting((setting) => {
+				this.renderTrackedSnippetSetting(setting, snippet, () => setting.settingEl.remove());
 			});
 		}
 
@@ -615,7 +689,7 @@ export class BratSettingsTab extends PluginSettingTab {
 					const trackedPlugin = frozenVersions.get(repository);
 					return {
 						name: repository,
-						desc: this.createTrackedPluginDescriptionText(trackedPlugin),
+						desc: this.createTrackedPluginDescriptionText(repository, trackedPlugin),
 						render: (setting: Setting) => {
 							this.renderTrackedPluginSetting(setting, repository, trackedPlugin);
 						},
@@ -639,8 +713,40 @@ export class BratSettingsTab extends PluginSettingTab {
 				),
 				...this.plugin.settings.themesList.map((theme) => ({
 					name: theme.repo,
+					desc: (this.createReleaseAgeText(theme.minimumReleaseAgeDays) + this.createPausedText("theme", theme.repo)).trim(),
 					render: (setting: Setting) => {
 						this.renderTrackedThemeSetting(setting, theme);
+					},
+				})),
+			],
+		};
+	}
+
+	private createSnippetPageDefinition(): SettingDefinitionPage<BratSettingsKey> {
+		return {
+			type: "page",
+			name: getTranslations().settings.snippetList.heading,
+			displayValue: () => String(this.plugin.settings.snippetsList.length),
+			items: [this.createSnippetListDefinition()],
+		};
+	}
+
+	private createSnippetListDefinition(): SettingDefinitionList<BratSettingsKey> {
+		const text = getTranslations().settings.snippetList;
+
+		return {
+			type: "list",
+			search: this.plugin.settings.snippetsList.length ? this.createListSearch(text.filterPlaceholder) : undefined,
+			items: [
+				this.createAddRowDefinition(
+					text.add,
+					() => new AddNewSnippet(this.plugin, true, () => this.update()).open(),
+					() => (this.plugin.settings.snippetsList.length ? "" : text.emptyState),
+				),
+				...this.plugin.settings.snippetsList.map((snippet) => ({
+					name: getSnippetLabel(snippet),
+					render: (setting: Setting) => {
+						this.renderTrackedSnippetSetting(setting, snippet, () => this.update());
 					},
 				})),
 			],
@@ -680,29 +786,93 @@ export class BratSettingsTab extends PluginSettingTab {
 		return fragment;
 	}
 
+	/** Marks an item whose updates are paused. Empty for all others */
+	private createPausedText(type: UpdatePause["type"], repo: string): string {
+		return getUpdatePause(this.plugin, type, repo) ? getTranslations().settings.pauseUpdates.paused : "";
+	}
+
+	private addPauseButton(setting: Setting, type: UpdatePause["type"], repo: string, refresh: () => void): void {
+		const text = getTranslations().settings.pauseUpdates;
+		const isPaused = Boolean(getUpdatePause(this.plugin, type, repo));
+		setting.addButton((btn: ButtonComponent) => {
+			btn
+				.setIcon(isPaused ? "play" : "pause")
+				.setTooltip(isPaused ? text.changePause : text.pause)
+				.onClick(() => {
+					new PauseUpdatesModal(this.plugin, type, repo, refresh).open();
+				});
+		});
+	}
+
+	/** Redraws the settings on Obsidian versions without setting definitions, keeping the scroll position */
+	private redisplay(): void {
+		const { scrollTop } = this.containerEl;
+		// eslint-disable-next-line @typescript-eslint/no-deprecated -- display() is the whole settings page on Obsidian before 1.13
+		this.display();
+		this.containerEl.scrollTop = scrollTop;
+	}
+
+	private renderReleaseAgeSetting(setting: Setting): void {
+		addReleaseAgeInput(setting, this.plugin.settings.minimumReleaseAgeDays, "0", (days) => {
+			this.plugin.settings.minimumReleaseAgeDays = days ?? 0;
+			void this.plugin.saveSettings();
+		});
+	}
+
+	/** Shows an item's own waiting period. Items that follow the global setting show nothing */
+	private createReleaseAgeText(days?: number): string {
+		return days === undefined ? "" : getTranslations().releaseAge.ownAge(days);
+	}
+
+	private createPluginReleaseAgeText(trackedPlugin?: PluginVersion): string {
+		const tracksLatest = !trackedPlugin?.version || trackedPlugin.version === "latest";
+		return tracksLatest ? this.createReleaseAgeText(trackedPlugin?.minimumReleaseAgeDays) : "";
+	}
+
+	private addThemeReleaseAgeButton(setting: Setting, theme: ThemeInforamtion, refresh: () => void): void {
+		setting.addButton((btn: ButtonComponent) => {
+			btn
+				.setIcon("clock")
+				.setTooltip(getTranslations().releaseAge.name)
+				.onClick(() => {
+					new ThemeReleaseAgeModal(this.plugin, theme, refresh).open();
+				});
+		});
+	}
+
+	/** Shows a plugin's own release type. Plugins that follow the global setting show nothing */
+	private createReleaseChannelText(trackedPlugin?: PluginVersion): string {
+		if (!trackedPlugin?.releaseChannel || (trackedPlugin.version && trackedPlugin.version !== "latest")) return "";
+		const text = getTranslations().settings.betaPluginList;
+		return { stable: text.stableOnly, beta: text.includesBeta, betaUntilStable: text.betaUntilStable }[trackedPlugin.releaseChannel];
+	}
+
 	private installedVersionFor(trackedPlugin?: PluginVersion): InstalledVersion {
 		const manifests = this.plugin.app.plugins?.manifests ?? {};
 		return installedPluginVersion(manifests, trackedPlugin?.pluginId);
 	}
 
-	private trackedPluginDescriptionLines(trackedPlugin?: PluginVersion): DescriptionLine[] {
+	private trackedPluginDescriptionLines(repository: string, trackedPlugin?: PluginVersion): DescriptionLine[] {
 		const secretName = trackedPlugin?.tokenName || "";
 		const secretValue = secretName ? this.plugin.app.secretStorage.getSecret(secretName) : "";
 		const secretMissing = Boolean(secretName && !secretValue);
-		return describeTrackedPlugin(trackedPlugin, this.installedVersionFor(trackedPlugin), secretName, secretMissing);
+		const lines = describeTrackedPlugin(trackedPlugin, this.installedVersionFor(trackedPlugin), secretName, secretMissing);
+		const extras = `${this.createReleaseChannelText(trackedPlugin)}${this.createPluginReleaseAgeText(trackedPlugin)}${this.createPausedText("plugin", repository)}`;
+		if (extras) lines[0] = { ...lines[0], text: `${lines[0].text}${extras}` };
+		return lines;
 	}
 
-	private createTrackedPluginDescriptionFragment(trackedPlugin?: PluginVersion): DocumentFragment {
+	private createTrackedPluginDescriptionFragment(repository: string, trackedPlugin?: PluginVersion): DocumentFragment {
 		// eslint-disable-next-line obsidianmd/prefer-active-doc -- BRAT compatibility: activeDocument breaks settings description rendering
 		const fragment = document.createDocumentFragment();
-		for (const line of this.trackedPluginDescriptionLines(trackedPlugin)) {
+		for (const line of this.trackedPluginDescriptionLines(repository, trackedPlugin)) {
 			fragment.createDiv({ text: line.text, cls: line.cls, title: line.title });
 		}
 		return fragment;
 	}
 
-	private createTrackedPluginDescriptionText(trackedPlugin?: PluginVersion): string {
-		return this.trackedPluginDescriptionLines(trackedPlugin)
+	private createTrackedPluginDescriptionText(repository: string, trackedPlugin?: PluginVersion): string {
+		return this.trackedPluginDescriptionLines(repository, trackedPlugin)
 			.map((line) => line.text)
 			.join(" ");
 	}
@@ -713,7 +883,7 @@ export class BratSettingsTab extends PluginSettingTab {
 		const secretValue = secretName ? this.plugin.app.secretStorage.getSecret(secretName) : "";
 		const isSecretMissing = Boolean(secretName && !secretValue);
 
-		setting.setName(createGitHubResourceLink(repository)).setDesc(this.createTrackedPluginDescriptionFragment(trackedPlugin));
+		setting.setName(createGitHubResourceLink(repository)).setDesc(this.createTrackedPluginDescriptionFragment(repository, trackedPlugin));
 		setting.settingEl.addClass("brat-plugin-item");
 
 		setting.addExtraButton((btn: ExtraButtonComponent) => {
@@ -730,9 +900,11 @@ export class BratSettingsTab extends PluginSettingTab {
 				if (isSecretMissing) {
 					btn.setIcon("sync").setTooltip(text.secretMissingTooltip(secretName)).setDestructive().setDisabled(true);
 				} else {
+					const canUpdate = isAllowedByPause(this.plugin, "plugin", repository, "manual");
 					btn
 						.setIcon("sync")
-						.setTooltip(text.checkAndUpdatePlugin)
+						.setTooltip(canUpdate ? text.checkAndUpdatePlugin : getTranslations().settings.pauseUpdates.isPaused)
+						.setDisabled(!canUpdate)
 						.onClick(async () => {
 							await this.plugin.betaPlugins.updatePlugin(repository, false, true, false, trackedPlugin?.tokenName || "");
 							this.update();
@@ -740,6 +912,8 @@ export class BratSettingsTab extends PluginSettingTab {
 				}
 			});
 		}
+
+		this.addPauseButton(setting, "plugin", repository, () => this.update());
 
 		setting.addButton((btn: ButtonComponent) => {
 			btn.setIcon("edit").setTooltip(text.changeVersionAndUpdateSettings);
@@ -778,7 +952,9 @@ export class BratSettingsTab extends PluginSettingTab {
 
 	private renderTrackedThemeSetting(setting: Setting, theme: ThemeInforamtion): void {
 		const text = getTranslations().settings.betaThemeList;
-		setting.setName(createGitHubResourceLink(theme.repo));
+		setting
+			.setName(createGitHubResourceLink(theme.repo))
+			.setDesc((this.createReleaseAgeText(theme.minimumReleaseAgeDays) + this.createPausedText("theme", theme.repo)).trim());
 		setting.settingEl.addClass("brat-theme-item");
 		setting.addExtraButton((btn: ExtraButtonComponent) => {
 			btn
@@ -788,6 +964,9 @@ export class BratSettingsTab extends PluginSettingTab {
 					await this.copyRepoIdentifier(theme.repo);
 				});
 		});
+
+		this.addThemeReleaseAgeButton(setting, theme, () => this.update());
+		this.addPauseButton(setting, "theme", theme.repo, () => this.update());
 
 		setting.addButton((btn: ButtonComponent) => {
 			btn
@@ -801,6 +980,28 @@ export class BratSettingsTab extends PluginSettingTab {
 						themeDelete(this.plugin, theme.repo);
 						this.update();
 					}
+				});
+		});
+	}
+
+	private renderTrackedSnippetSetting(setting: Setting, snippet: SnippetInformation, onRemoved: () => void): void {
+		const text = getTranslations().settings.snippetList;
+		setting.setName(createLink({ url: getSnippetUrl(snippet), text: getSnippetLabel(snippet) }));
+		setting.settingEl.addClass("brat-snippet-item");
+		setting.addButton((btn: ButtonComponent) => {
+			let isConfirming = false;
+			btn
+				.setIcon("cross")
+				.setTooltip(text.remove)
+				.setDestructive()
+				.onClick(async () => {
+					if (!isConfirming) {
+						isConfirming = true;
+						btn.setButtonText(text.confirmRemoval);
+						return;
+					}
+					await snippetDelete(this.plugin, snippet);
+					onRemoved();
 				});
 		});
 	}

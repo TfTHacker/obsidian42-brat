@@ -208,3 +208,45 @@
   margin-inline-start: 0.4em;
   color: var(--text-faint);
 }
+
+/* Long links need the full width */
+.brat-modal .brat-snippet-address {
+  display: block;
+}
+.brat-modal .brat-snippet-address .setting-item-control {
+  margin-top: var(--size-4-2);
+}
+
+/* Choosing several snippets of a repository */
+.brat-pick-snippets .search-input-container {
+  margin-bottom: var(--size-4-2);
+}
+.brat-pick-snippets-list {
+  max-height: 45vh;
+  overflow-y: auto;
+  border-top: 1px solid var(--background-modifier-border);
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+.brat-pick-snippets-row {
+  display: flex;
+  align-items: center;
+  gap: var(--size-4-2);
+  padding: var(--size-4-1) var(--size-4-2);
+}
+.brat-pick-snippets-row input {
+  flex: none;
+}
+.brat-pick-snippets-row span {
+  overflow-wrap: anywhere;
+}
+.brat-pick-snippets-note {
+  margin-left: auto;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+}
+.is-mobile .brat-pick-snippets-row {
+  min-height: 44px;
+}
+.brat-pick-snippets-row:has(input:disabled) {
+  color: var(--text-muted);
+}

@@ -1,4 +1,4 @@
-import type { TextComponent } from "obsidian";
+import type { DropdownComponent, TextComponent } from "obsidian";
 import { ButtonComponent, Modal, Platform, SecretComponent, Setting } from "obsidian";
 import { fetchReleaseVersions, type ReleaseVersion, scrubRepositoryUrl } from "src/features/githubUtils";
 import { GHRateLimitError, GitHubResponseError } from "src/utils/GitHubAPIErrors";
@@ -7,10 +7,11 @@ import { createGitHubResourceLink } from "src/utils/utils";
 import type BetaPlugins from "../features/BetaPlugins";
 import { getTranslations } from "../i18n";
 import type BratPlugin from "../main";
-import { existBetaPluginInList, updatePluginTokenName } from "../settings";
+import { existBetaPluginInList, getPluginReleaseChannel, type ReleaseChannel, updatePluginTokenName } from "../settings";
 import { toastMessage } from "../utils/notifications";
 import { isNonBratPluginIdCollision } from "../utils/utils";
 import { promotionalLinks } from "./Promotional";
+import { addReleaseAgeInput } from "./releaseAgeInput";
 import { showBratSettings } from "./showBratSettings";
 import { VersionSuggestModal } from "./VersionSuggestModal";
 
@@ -30,6 +31,13 @@ export default class AddNewPluginModal extends Modal {
 	// release and the version dropdown is greyed out. Seeded per-add from the global
 	// selectLatestPluginVersionByDefault setting; toggling it does not change the global.
 	useLatestVersion: boolean;
+	// Set once the user picks a release type, so an untouched choice is never overwritten.
+	private releaseChannel?: ReleaseChannel | "default";
+	private releaseChannelSetting: Setting | null = null;
+	private releaseChannelDropdown: DropdownComponent | null = null;
+	// Set once the user changes the waiting period, like releaseChannel above.
+	private minimumReleaseAgeDays?: number | "default";
+	private releaseAgeSetting: Setting | null = null;
 	private pluginIdEl: HTMLElement | null = null;
 	// Counts lookups, so a slow answer for an earlier choice is ignored.
 	private pluginIdRequest = 0;
@@ -77,6 +85,22 @@ export default class AddNewPluginModal extends Modal {
 		// fall back to the user's global default.
 		this.useLatestVersion = this.version ? this.version === "latest" : plugin.settings.selectLatestPluginVersionByDefault;
 		if (this.useLatestVersion) this.version = "latest";
+	}
+
+	/** Show the stored release type of the entered plugin, unless the user already picked one. */
+	private showStoredReleaseChannel(): void {
+		if (this.releaseChannel) return;
+		this.releaseChannelDropdown?.setValue(getPluginReleaseChannel(this.plugin, this.address) ?? "default");
+	}
+
+	/** Show the stored waiting period of the entered plugin, unless the user already changed it. */
+	private showStoredReleaseAge(): void {
+		if (!this.releaseAgeSetting || this.minimumReleaseAgeDays !== undefined) return;
+		const days = this.plugin.settings.pluginSubListFrozenVersion.find((p) => p.repo === this.address)?.minimumReleaseAgeDays;
+		const placeholder = getTranslations().releaseAge.useDefault(this.plugin.settings.minimumReleaseAgeDays);
+		addReleaseAgeInput(this.releaseAgeSetting.clear(), days, placeholder, (newDays) => {
+			this.minimumReleaseAgeDays = newDays ?? "default";
+		});
 	}
 
 	/** The token to use for the entered repository: its own, or the global one */
@@ -137,8 +161,11 @@ export default class AddNewPluginModal extends Modal {
 		this.updateAddButtonState();
 	}
 
-	/** Enable "Add plugin" only when the repo is valid and a version choice exists. */
+	/** Enable "Add plugin" only when the repo is valid and a version choice exists, and show the options for that choice. */
 	private updateAddButtonState(): void {
+		// Only plugins that follow the latest version have a release type
+		this.releaseChannelSetting?.settingEl.toggle(this.version === "latest");
+		this.releaseAgeSetting?.settingEl.toggle(this.version === "latest");
 		if (this.updateVersion && !this.address) {
 			this.addPluginButton?.setDisabled(true);
 			return;
@@ -162,6 +189,8 @@ export default class AddNewPluginModal extends Modal {
 				forceReinstall: true,
 				enableAfterInstall: this.enableAfterInstall,
 				secretName: this.secretName,
+				releaseChannel: this.releaseChannel,
+				minimumReleaseAgeDays: this.minimumReleaseAgeDays,
 			});
 			if (result) {
 				this.onSubmitted?.();
@@ -186,6 +215,8 @@ export default class AddNewPluginModal extends Modal {
 			specifyVersion: this.version,
 			enableAfterInstall: this.enableAfterInstall,
 			secretName: this.secretName,
+			releaseChannel: this.releaseChannel,
+			minimumReleaseAgeDays: this.minimumReleaseAgeDays,
 		});
 		if (result) {
 			this.onSubmitted?.();
@@ -281,6 +312,8 @@ export default class AddNewPluginModal extends Modal {
 						addressEl.setValue(this.address);
 						addressEl.onChange((value) => {
 							this.address = scrubRepositoryUrl(value.trim());
+							this.showStoredReleaseChannel();
+							this.showStoredReleaseAge();
 							this.clearPluginId();
 							if (this.version !== "" && (!this.address || !this.isGitHubRepositoryMatch(this.address))) {
 								// Disable version dropdown if version is set and address is empty
@@ -341,6 +374,8 @@ export default class AddNewPluginModal extends Modal {
 
 										this.repositoryAddressEl?.setValue(pasted);
 										this.address = scrubRepositoryUrl(pasted);
+										this.showStoredReleaseChannel();
+										this.showStoredReleaseAge();
 										if (!this.version) {
 											this.addPluginButton?.setDisabled(!this.isGitHubRepositoryMatch(this.address));
 										}
@@ -377,6 +412,29 @@ export default class AddNewPluginModal extends Modal {
 						void this.showPluginId();
 					});
 				});
+
+			this.releaseChannelSetting = new Setting(formEl)
+				.setName(text.version.releaseTypeName)
+				.setDesc(text.version.releaseTypeDesc)
+				.addDropdown((dropdown) => {
+					this.releaseChannelDropdown = dropdown;
+					dropdown
+						.addOption("default", text.version.releaseTypeDefault(this.plugin.settings.stableReleasesOnly))
+						.addOption("stable", text.version.releaseTypeStable)
+						.addOption("beta", text.version.releaseTypeBeta)
+						.addOption("betaUntilStable", text.version.releaseTypeBetaUntilStable)
+						.onChange((value) => {
+							this.releaseChannel = value as ReleaseChannel | "default";
+						});
+				});
+			this.showStoredReleaseChannel();
+			this.releaseChannelSetting.settingEl.toggle(this.version === "latest");
+
+			this.releaseAgeSetting = new Setting(formEl)
+				.setName(getTranslations().releaseAge.name)
+				.setDesc(getTranslations().releaseAge.pluginDesc);
+			this.showStoredReleaseAge();
+			this.releaseAgeSetting.settingEl.toggle(this.version === "latest");
 
 			// Then add version dropdown
 			this.versionSetting = new Setting(formEl).setClass("version-setting").setClass("disabled-setting");
