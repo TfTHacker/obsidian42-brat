@@ -332,11 +332,89 @@ if (Platform.isMobile) {
 
 ## When Making Changes
 
-1. **Read existing code first** - Understand current patterns
-2. **Make minimal edits** - Change only what's necessary  
-3. **Test the change** - Verify it works as expected
-4. **Update related code** - Keep everything consistent
-5. **Check for side effects** - Consider impact on other features
+1. **Follow the specification and approval gates below** before changing behaviour
+2. **Read existing code first** - Understand current patterns
+3. **Make minimal edits** - Change only what's necessary
+4. **Test the change** - Verify it works as expected
+5. **Update related code** - Keep everything consistent
+6. **Check for side effects** - Consider impact on other features
+
+## Specification and approval gates (mandatory)
+
+For a non-trivial feature, behaviour change, or bug fix, load the
+`spec-driven-development` skill when available and follow its two-gate
+workflow. Do not write production implementation code until the human approves
+both gates.
+
+1. **Gate 1 — specification.** Inspect the repository before assuming anything:
+   instructions, manifests, existing specs, layout, test configuration, and
+   commands. If one request bundles independently testable capabilities,
+   present a capability map with stable kebab-case module ids, acyclic
+   dependencies, and a build order, and wait for approval before writing module
+   specs. Write the versioned spec with objective, assumptions, design
+   decision, current and new behaviour, numbered success criteria (SC1, SC2,
+   ...), commands, project structure and expected files, code style, TDD and
+   testing strategy, boundaries, out-of-scope items, open questions, and shared
+   context. Use a delta spec for a change to a shipped spec; park scope growth
+   in out-of-scope. Save the spec under `docs/specs/` and record the Gate 1
+   proposal and human verdict with date and source. Present a short summary
+   and open questions and stop: “Approve this spec, or what should change?”
+   Do not plan, write tests, or implement before approval, and do not treat
+   silence as approval.
+
+2. **Gate 2 — key-test mapping.** After Gate 1 approval, write the
+   implementation plan: components, dependencies, order, risks, verification
+   checkpoints, and focused tasks with acceptance criteria, a verification
+   step, and expected files. Derive a key test (KT) for every success
+   criterion and present the mapping line by line: SC → KT, observable
+   behaviour, test level, expected file and command, expected RED result.
+   Cover positive behaviour, boundaries, invalid input, failure cleanup,
+   regressions, and named non-goals. Save the mapping in the plan under
+   `docs/plans/`, then stop and ask: “Do these key tests faithfully cover
+   SC1…SCn? Approve or request changes.” Record the Gate 2 proposal and
+   verdict. No production implementation begins before this approval.
+
+After both gates, follow the test-driven cycle at the layer that observes the
+behaviour. Keep the failing-test review at RED: present the failing test, the
+observed failure, and the criterion it covers, then wait for explicit human
+confirmation before implementing. Write the minimum code that turns it green,
+refactor under a green suite, and append the verification record under
+`docs/verification/`: commands and actual output, criterion-by-criterion
+results, changed files, and remaining limitations.
+
+Small, unambiguous changes such as a typo fix or a documentation-only edit do
+not need the full ceremony. Pure refactors, docs, and config need the existing
+suite green rather than a new test. Any behaviour change still needs an
+acceptance criterion and a test. A prototype may skip the full gate sequence
+only with human agreement, and it is not done or mergeable without a criterion
+and a test.
+
+This section narrows the harness-managed Testing section below: its prototype
+exemption applies only under the rule just stated, and its failing-test review
+is an additional stop after Gate 2.
+
+## Work records
+
+The repository is the durable work record; chat is not. Commit the three
+linked records with the change. See `docs/README.md` for the layout and the
+cold-start check.
+
+- `docs/specs/YYYY-MM-DD-<slug>.md` — parent record: original request and why
+  it matters, full versioned spec, numbered success criteria, Gate 1 proposal
+  and human verdict with date and source, links to deferred items, shared
+  context.
+- `docs/plans/YYYY-MM-DD-<slug>.md` — child implementation plan: link to the
+  spec, scope owned, inherited acceptance criteria with SC ids preserved,
+  key-test mapping (SC → KT, level, command or file, expected RED), Gate 2
+  proposal and verdict, task breakdown.
+- `docs/verification/YYYY-MM-DD-<slug>.md` — evidence record: exact commands
+  and actual output, criterion-by-criterion results, changed files, unresolved
+  limitations.
+
+Preserve stable SC and KT identifiers across all three files so every test and
+result traces to a requirement. Give deferred scope its own linked note or
+follow-up issue with a backlink. Keep the spec stable and small; put execution
+detail and evidence in the plan and verification record.
 
 <!-- odh:begin testing v4 -->
 ## Testing
