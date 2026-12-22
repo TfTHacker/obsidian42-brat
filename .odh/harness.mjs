@@ -31,7 +31,7 @@ import { fileURLToPath } from "node:url";
 
 const SELF = fileURLToPath(import.meta.url);
 
-const HARNESS_VERSION = "1.9.8";
+const HARNESS_VERSION = "1.9.10";
 const SELF_DIR = path.dirname(fileURLToPath(import.meta.url));
 // Resolution order matters: a vendored copy at `<repo>/.odh/harness.mjs` finds
 // its templates at `.odh/templates`; the skill copy finds them one level up.
@@ -237,6 +237,22 @@ async function detectBuild(pkg) {
 				break;
 			}
 		}
+		// Rollup names the destination differently: `output.file` for one bundle,
+		// `output.dir` for a directory. Without this a rollup repository that
+		// builds into the root is recorded as building into build/.
+		if (artifactDir === "build") {
+			for (const config of ["rollup.config.mjs", "rollup.config.js", "rollup.config.ts"]) {
+				const text = await readText(abs(config));
+				if (!text) continue;
+				const file = text.match(/file:\s*["'`]([^"'`${}]+)["'`]/);
+				const dir = text.match(/dir:\s*["'`]([^"'`${}]+)["'`]/);
+				const target = file ? path.dirname(file[1]) || "." : dir ? dir[1] : null;
+				if (target) {
+					artifactDir = target;
+					break;
+				}
+			}
+		}
 	}
 	return { script, artifactDir };
 }
@@ -377,8 +393,12 @@ function buildConfig(detected, overrides = {}) {
 			name: detected.plugin?.name ?? null,
 		},
 		build: {
-			script: detected.build.script ?? "build",
-			artifactDir: detected.build.artifactDir,
+			// The configured values win over detection. Detection reads a clean
+			// checkout badly: with no main.js on disk it falls back to "build",
+			// which would overwrite a repository that builds into ".". An upgrade
+			// refreshes the harness, not the repository's decisions.
+			script: detected.config?.build?.script ?? detected.build.script ?? "build",
+			artifactDir: detected.config?.build?.artifactDir ?? detected.build.artifactDir,
 		},
 		unit: {
 			dir: "tests/unit",
@@ -707,18 +727,23 @@ async function localMode() {
 	if (!id) throw new Error("manifest.json has no id");
 	const ws = path.join(WORKSPACES, id);
 
-	const copy = async (from, to) => {
-		await mkdir(path.dirname(path.join(ws, to)), { recursive: true });
-		await copyFile(path.join(TPL_DIR, from), path.join(ws, to));
+	const copy = async (from, to, { once = false } = {}) => {
+		const target = path.join(ws, to);
+		// Files the developer owns are written once. A second `local` run
+		// refreshes the managed scripts, but never a mock or an example check
+		// the developer has extended.
+		if (once && (await exists(target))) return;
+		await mkdir(path.dirname(target), { recursive: true });
+		await copyFile(path.join(TPL_DIR, from), target);
 	};
 
 	await copy("scripts/run-unit-tests.mjs", "scripts/run-unit-tests.mjs");
 	await copy("scripts/odh.mjs", "scripts/odh.mjs");
 	await copy("scripts/odh-vault.mjs", "scripts/odh-vault.mjs");
 	await copy("scripts/check-pr-tests.mjs", "scripts/check-pr-tests.mjs");
-	await copy("tests/mocks/obsidian.ts", "tests/mocks/obsidian.ts");
+	await copy("tests/mocks/obsidian.ts", "tests/mocks/obsidian.ts", { once: true });
 	await copy("tests/e2e/run-obsidian-cli.mjs", "tests/e2e/run-obsidian-cli.mjs");
-	await copy("tests/e2e/checks/example.mjs", "tests/e2e/checks/example.mjs");
+	await copy("tests/e2e/checks/example.mjs", "tests/e2e/checks/example.mjs", { once: true });
 
 	await mkdir(path.join(ws, "tests", "unit"), { recursive: true });
 	// A first green that does not depend on the plugin's own code: it proves the
