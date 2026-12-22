@@ -157,6 +157,11 @@ export const en = {
 				`${message} Consider adding a personal access token in BRAT settings for higher limits. See documentation for details.`,
 			gitHubResponseToast: (message: string): string => `${message} `,
 		},
+		pluginId: {
+			label: (id: string): string => `Plugin id: ${id}`,
+			changed: (oldId: string): string => `Different from the id of the installed version (${oldId}).`,
+			alreadyUsed: (name: string): string => `Already used by the installed plugin ${name}.`,
+		},
 		version: {
 			selectVersion: "Select a version",
 			selectVersionEllipsis: "Select a version...",

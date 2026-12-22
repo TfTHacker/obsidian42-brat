@@ -131,6 +131,7 @@ Use this list to manage repositories you added through the command **"add a beta
 - Set **Minimum release age (days)** to wait before BRAT installs a new release, for all plugins and themes or for a single one. The age counts from the last time the files of a release changed. If the newest release is too new, BRAT uses the newest one that is old enough. For themes, it waits until the last change to the theme file is old enough. That date comes from the commit, and whoever makes a commit can set its date.
 - If you switch to stable releases while a newer beta is installed, BRAT keeps the beta until a newer stable release is available.
 - Click the red **X** button next to a plugin to remove it from BRAT tracking.
+- BRAT remembers the plugin id each repository installs. If a later release uses another id, BRAT does not update the plugin and tells you. To install it anyway, use the **edit** button and confirm the new id.
 
 ### Beta theme list
 

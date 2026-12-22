@@ -164,6 +164,11 @@ export const de = {
 				`${message} Du kannst in den BRAT-Einstellungen ein persönliches Zugriffstoken hinzufügen, um höhere Limits zu erhalten. Siehe Dokumentation für Details.`,
 			gitHubResponseToast: (message: string): string => `${message} `,
 		},
+		pluginId: {
+			label: (id: string): string => `Plugin-ID: ${id}`,
+			changed: (oldId: string): string => `Weicht von der ID der installierten Version ab (${oldId}).`,
+			alreadyUsed: (name: string): string => `Wird bereits vom installierten Plugin ${name} verwendet.`,
+		},
 		version: {
 			selectVersion: "Version auswählen",
 			selectVersionEllipsis: "Version auswählen...",

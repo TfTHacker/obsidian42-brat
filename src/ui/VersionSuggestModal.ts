@@ -11,6 +11,8 @@ export class VersionSuggestModal extends SuggestModal<ReleaseVersion> {
 		super(app);
 		const text = getTranslations().versionSuggestModal;
 		this.versions = versions;
+		// SuggestModal shows 100 items by default, which would hide older versions
+		this.limit = versions.length;
 		this.selected = selected;
 		this.onChoose = onChoose;
 		this.setTitle(text.title);

@@ -6,6 +6,7 @@ import type BratPlugin from "../main";
 import { existBetaThemeinInList } from "../settings";
 import { toastMessage } from "../utils/notifications";
 import { promotionalLinks } from "./Promotional";
+import { showBratSettings } from "./showBratSettings";
 
 /**
  * Add a beta theme to the list of plugins being tracked and updated
@@ -61,15 +62,16 @@ export default class AddNewTheme extends Modal {
 				});
 				textEl.inputEl.addClass("brat-full-width-input");
 				window.setTimeout(() => {
-					// eslint-disable-next-line obsidianmd/prefer-active-doc -- BRAT compatibility: activeDocument breaks this modal flow
-					const title = document.querySelector(".setting-item-info");
+					const title = formEl.querySelector(".setting-item-info");
 					if (title) title.remove();
 					textEl.inputEl.focus();
 				}, 10);
 			});
 
 			formEl.createDiv("modal-button-container", (buttonContainerEl) => {
-				new ButtonComponent(buttonContainerEl).setButtonText(text.addBetaPluginModal.buttons.neverMind).onClick(() => {
+				new ButtonComponent(buttonContainerEl).setButtonText(text.addBetaPluginModal.buttons.neverMind).onClick((e: Event) => {
+					// Buttons in a form submit it by default, which reloads Obsidian while the dialog animates closed on phones.
+					e.preventDefault();
 					this.close();
 				});
 
@@ -111,8 +113,7 @@ export default class AddNewTheme extends Modal {
 
 	onClose(): void {
 		if (this.openSettingsTabAfterwards) {
-			this.plugin.app.setting.open();
-			this.plugin.app.setting.openTabById(this.plugin.APP_ID);
+			showBratSettings(this.plugin);
 		}
 	}
 }

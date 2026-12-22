@@ -5,6 +5,7 @@ import {
 	__resetSettingComponents,
 	__setApiVersion,
 	__settingComponents,
+	__settingGroupHeadings,
 	type ExtraButtonComponent,
 	Setting as ObsidianSetting,
 	type Setting,
@@ -12,6 +13,8 @@ import {
 } from "obsidian";
 import type BratPlugin from "../../src/main";
 import { DEFAULT_SETTINGS, type Settings } from "../../src/settings";
+import AddNewPluginModal from "../../src/ui/AddNewPluginModal";
+import AddNewTheme from "../../src/ui/AddNewTheme";
 import { BratSettingsTab } from "../../src/ui/SettingsTab";
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>");
@@ -26,7 +29,36 @@ Object.assign(dom.window.DocumentFragment.prototype, {
 		this.appendChild(div);
 		return div;
 	},
+	createEl(this: DocumentFragment, tag: string, options?: { text?: string; href?: string }): HTMLElement {
+		const el = this.ownerDocument.createElement(tag);
+		if (options?.text !== undefined) el.textContent = options.text;
+		if (options?.href) el.setAttribute("href", options.href);
+		this.appendChild(el);
+		return el;
+	},
 });
+Object.assign(dom.window.HTMLElement.prototype, {
+	createSpan(this: HTMLElement, options?: { text?: string }): HTMLSpanElement {
+		const span = this.ownerDocument.createElement("span");
+		if (options?.text !== undefined) span.textContent = options.text;
+		this.appendChild(span);
+		return span;
+	},
+	createEl(this: HTMLElement, tag: string, options?: { text?: string; href?: string }): HTMLElement {
+		const el = this.ownerDocument.createElement(tag);
+		if (options?.text !== undefined) el.textContent = options.text;
+		if (options?.href) el.setAttribute("href", options.href);
+		this.appendChild(el);
+		return el;
+	},
+	appendText(this: HTMLElement, text: string): void {
+		this.appendChild(this.ownerDocument.createTextNode(text));
+	},
+});
+
+const PLUGINS_PAGE = "Beta plugin list";
+const THEMES_PAGE = "Beta themes list";
+const PAGE_NAMES = [PLUGINS_PAGE, THEMES_PAGE, "General", "Monitoring", "GitHub Personal Access Token"];
 
 const GENERAL_SETTING_KEYS = [
 	"enableAfterInstall",
@@ -41,7 +73,12 @@ const GENERAL_SETTING_KEYS = [
 interface Definition {
 	type?: string;
 	name?: string;
+	heading?: string;
 	items?: Definition[];
+	searchable?: boolean;
+	addItem?: unknown;
+	displayValue?: string | (() => string);
+	status?: "warning" | null | (() => "warning" | null);
 	control?: { type: string; key?: string };
 	search?: {
 		match: (definition: { name?: string; desc?: string; aliases?: string[] }, query: string) => boolean;
@@ -51,6 +88,8 @@ interface Definition {
 
 class FakeButton {
 	icon = "";
+	text = "";
+	click: () => void = () => {};
 	destructiveCalls = 0;
 	warningCalls = 0;
 	buttonEl = { textContent: "" };
@@ -73,22 +112,29 @@ class FakeButton {
 	setDisabled(): this {
 		return this;
 	}
-	setButtonText(): this {
+	setButtonText(text: string): this {
+		this.text = text;
 		return this;
 	}
-	onClick(): this {
+	setCta(): this {
+		return this;
+	}
+	onClick(handler: () => void): this {
+		this.click = handler;
 		return this;
 	}
 }
 
 class FakeSetting {
+	desc = "";
 	readonly settingEl = { addClass: () => {} };
 	readonly buttons: FakeButton[] = [];
 
 	setName(): this {
 		return this;
 	}
-	setDesc(): this {
+	setDesc(desc: string | DocumentFragment): this {
+		this.desc = typeof desc === "string" ? desc : (desc.textContent ?? "");
 		return this;
 	}
 	addExtraButton(): this {
@@ -124,6 +170,28 @@ function definitionsFor(plugin: BratPlugin): Definition[] {
 	return tab.getSettingDefinitions() as unknown as Definition[];
 }
 
+function pageNamed(definitions: Definition[], name: string): Definition {
+	const page = definitions.find((definition) => definition.type === "page" && definition.name === name);
+	assert.ok(page, `settings must have a "${name}" page`);
+	return page;
+}
+
+function listOn(definitions: Definition[], pageName: string): Definition {
+	const list = pageNamed(definitions, pageName).items?.find((item) => item.type === "list");
+	assert.ok(list, `"${pageName}" must contain its list`);
+	return list;
+}
+
+function valueOf<T>(value: T | (() => T)): T {
+	return typeof value === "function" ? (value as () => T)() : value;
+}
+
+function renderAddRow(list: Definition): FakeSetting {
+	const setting = new FakeSetting();
+	list.items?.[0].render?.(setting as unknown as Setting, {} as SettingGroup);
+	return setting;
+}
+
 afterEach(() => {
 	__setApiVersion("1.13.4");
 	__resetSettingComponents();
@@ -131,17 +199,19 @@ afterEach(() => {
 
 test("declarative general settings keep every general toggle including stable-theme preference", () => {
 	const definitions = definitionsFor(makePlugin());
-	const keys = (definitions[0].items ?? []).flatMap((item) => item.control?.key ? [item.control.key] : []);
+	const keys = (pageNamed(definitions, "General").items ?? []).flatMap((item) => item.control?.key ? [item.control.key] : []);
 
 	assert.deepEqual(keys, GENERAL_SETTING_KEYS);
 });
 
 test("plugin and theme list searches remain available below the former API gate", () => {
 	__setApiVersion("1.12.0");
-	const lists = definitionsFor(makePlugin()).filter((definition) => definition.type === "list");
+	const plugin = makePlugin();
+	plugin.settings.pluginList = ["owner/example"];
+	plugin.settings.themesList = [{ repo: "owner/theme", lastUpdate: "checksum" }];
+	const definitions = definitionsFor(plugin);
 
-	assert.equal(lists.length, 2);
-	for (const list of lists) {
+	for (const list of [listOn(definitions, PLUGINS_PAGE), listOn(definitions, THEMES_PAGE)]) {
 		assert.ok(list.search, "every settings list must expose search on the new baseline");
 		assert.equal(list.search.match({ name: "Owner/Example" }, " example "), true);
 		assert.equal(list.search.match({ name: "Owner/Example" }, "missing"), false);
@@ -152,8 +222,8 @@ test("missing-secret and removal plugin buttons use destructive styling", () => 
 	const plugin = makePlugin();
 	plugin.settings.pluginList = ["owner/example"];
 	plugin.settings.pluginSubListFrozenVersion = [{ repo: "owner/example", version: "latest", tokenName: "brat-missing" }];
-	const list = definitionsFor(plugin).find((definition) => definition.type === "list");
-	const repositoryItem = list?.items?.find((item) => item.name === "owner/example");
+	const list = listOn(definitionsFor(plugin), PLUGINS_PAGE);
+	const repositoryItem = list.items?.find((item) => item.name === "owner/example");
 	assert.ok(repositoryItem?.render, "tracked repository must have a declarative renderer");
 
 	const setting = new FakeSetting();
@@ -168,8 +238,7 @@ test("missing-secret and removal plugin buttons use destructive styling", () => 
 test("theme removal uses destructive styling", () => {
 	const plugin = makePlugin();
 	plugin.settings.themesList = [{ repo: "owner/theme", lastUpdate: "checksum" }];
-	const lists = definitionsFor(plugin).filter((definition) => definition.type === "list");
-	const themeItem = lists[1].items?.find((item) => item.name === "owner/theme");
+	const themeItem = listOn(definitionsFor(plugin), THEMES_PAGE).items?.find((item) => item.name === "owner/theme");
 	assert.ok(themeItem?.render, "tracked theme must have a declarative renderer");
 
 	const setting = new FakeSetting();
@@ -199,6 +268,177 @@ test("legacy display exposes the same general toggles as declarative settings", 
 
 	assert.deepEqual(changedKeys, GENERAL_SETTING_KEYS);
 });
+
+test("settings open on a short list of pages, with the plugin and theme lists first", () => {
+	const plugin = makePlugin();
+	plugin.settings.pluginList = Array.from({ length: 30 }, (_, index) => `owner/plugin-${index}`);
+	const definitions = definitionsFor(plugin);
+
+	assert.deepEqual(definitions.map((definition) => definition.type), PAGE_NAMES.map(() => "page"));
+	assert.deepEqual(definitions.map((definition) => definition.name), PAGE_NAMES);
+});
+
+test("every setting is a searchable item on exactly one page", () => {
+	const plugin = makePlugin();
+	plugin.settings.pluginList = ["owner/example"];
+	plugin.settings.themesList = [{ repo: "owner/theme", lastUpdate: "checksum" }];
+	const definitions = definitionsFor(plugin);
+	const searchableNames = (items: Definition[] = []): string[] =>
+		items.flatMap((item) => (item.items ? searchableNames(item.items) : item.searchable === false ? [] : [item.name ?? ""]));
+
+	const countPerPage = PAGE_NAMES.map((name) => searchableNames(pageNamed(definitions, name).items).length);
+	assert.deepEqual(countPerPage, [1, 1, GENERAL_SETTING_KEYS.length + 1, 6, 1]);
+	const names = searchableNames(definitions);
+	assert.ok(names.every((name) => name !== ""), "an unnamed item cannot be found by search");
+	assert.equal(new Set(names).size, names.length);
+});
+
+test("plugin and theme page entries show how many are tracked, without rebuilding the definitions", () => {
+	const plugin = makePlugin();
+	const definitions = definitionsFor(plugin);
+	const counts = () => [PLUGINS_PAGE, THEMES_PAGE].map((name) => valueOf(pageNamed(definitions, name).displayValue));
+
+	assert.deepEqual(counts(), ["0", "0"]);
+	plugin.settings.pluginList = ["owner/one", "owner/two"];
+	plugin.settings.themesList = [{ repo: "owner/theme", lastUpdate: "checksum" }];
+	assert.deepEqual(counts(), ["2", "1"]);
+});
+
+test("plugin page entry warns only while a tracked plugin's token secret is missing", () => {
+	const plugin = makePlugin();
+	let secret = "";
+	(plugin.app as unknown as { secretStorage: { getSecret: () => string } }).secretStorage.getSecret = () => secret;
+	plugin.settings.pluginList = ["owner/public", "owner/private"];
+	plugin.settings.pluginSubListFrozenVersion = [{ repo: "owner/public", version: "latest" }];
+	const status = () => valueOf(pageNamed(definitionsFor(plugin), PLUGINS_PAGE).status);
+
+	assert.equal(status(), null, "a plugin without a token needs no secret");
+
+	plugin.settings.pluginSubListFrozenVersion.push({ repo: "owner/private", version: "latest", tokenName: "brat-private" });
+	assert.equal(status(), "warning");
+
+	secret = "token";
+	assert.equal(status(), null, "the warning must clear once the secret exists");
+
+	secret = "";
+	plugin.settings.pluginList = ["owner/public"];
+	assert.equal(status(), null, "leftover version data of an untracked plugin must not warn");
+});
+
+test("each list starts with a labelled add button instead of the list's plus icon", () => {
+	const plugin = makePlugin();
+	const opened: string[] = [];
+	plugin.betaPlugins.displayAddNewPluginModal = () => void opened.push("plugin");
+	const originalOpen = AddNewTheme.prototype.open;
+	AddNewTheme.prototype.open = () => void opened.push("theme");
+	try {
+		const definitions = definitionsFor(plugin);
+		for (const [pageName, label] of [[PLUGINS_PAGE, "Add beta plugin"], [THEMES_PAGE, "Add beta theme"]]) {
+			const list = listOn(definitions, pageName);
+			assert.equal(list.addItem, undefined, "the add action must not be offered twice");
+			assert.equal(list.items?.[0].searchable, false, "filtering must not hide the add button");
+			const row = renderAddRow(list);
+			assert.deepEqual(row.buttons.map((button) => button.text), [label]);
+			row.buttons[0].click();
+		}
+	} finally {
+		AddNewTheme.prototype.open = originalOpen;
+	}
+	assert.deepEqual(opened, ["plugin", "theme"]);
+});
+
+test("an empty list says so and has no filter", () => {
+	const plugin = makePlugin();
+	const emptyLists = definitionsFor(plugin);
+	assert.equal(renderAddRow(listOn(emptyLists, PLUGINS_PAGE)).desc, "No beta plugins added yet.");
+	assert.equal(renderAddRow(listOn(emptyLists, THEMES_PAGE)).desc, "No beta themes added yet.");
+	assert.equal(listOn(emptyLists, PLUGINS_PAGE).search, undefined);
+	assert.equal(listOn(emptyLists, THEMES_PAGE).search, undefined);
+
+	plugin.settings.pluginList = ["owner/example"];
+	const row = renderAddRow(listOn(definitionsFor(plugin), PLUGINS_PAGE));
+	assert.match(row.desc, /Learn more$/);
+	assert.doesNotMatch(row.desc, /No beta plugins/);
+});
+
+test("closing an add dialog refreshes the settings and keeps the page it was opened from", () => {
+	const plugin = makePlugin();
+	const calls: string[] = [];
+	const setting = {
+		activeTab: null as { id: string } | null,
+		open: () => void calls.push("open"),
+		openTabById: (id: string) => void calls.push(`openTabById:${id}`),
+	};
+	(plugin as unknown as { APP_ID: string }).APP_ID = "obsidian42-brat";
+	(plugin.app as unknown as { setting: unknown }).setting = setting;
+	(plugin as unknown as { settingsTab: unknown }).settingsTab = { update: () => void calls.push("update") };
+	const dialogs = [new AddNewPluginModal(plugin, plugin.betaPlugins, true), new AddNewTheme(plugin, true)];
+
+	for (const dialog of dialogs) {
+		calls.length = 0;
+		setting.activeTab = { id: "obsidian42-brat" };
+		dialog.onClose();
+		assert.deepEqual(calls, ["update", "open"], "openTabById() would go back to the first settings page");
+
+		calls.length = 0;
+		setting.activeTab = null;
+		dialog.onClose();
+		assert.deepEqual(calls, ["update", "open", "openTabById:obsidian42-brat"]);
+	}
+});
+
+test("adding a theme from its page leaves the settings open underneath", () => {
+	const plugin = makePlugin();
+	let closed = 0;
+	(plugin.app as unknown as { setting: { close: () => void } }).setting.close = () => void closed++;
+	const originalOpen = AddNewTheme.prototype.open;
+	AddNewTheme.prototype.open = () => {};
+	try {
+		renderAddRow(listOn(definitionsFor(plugin), THEMES_PAGE)).buttons[0].click();
+	} finally {
+		AddNewTheme.prototype.open = originalOpen;
+	}
+	assert.equal(closed, 0);
+});
+
+test("legacy display still shows every section on one page", () => {
+	const plugin = makePlugin();
+	const tab = new BratSettingsTab(plugin.app, plugin);
+	(tab as unknown as { containerEl: unknown }).containerEl = { empty: () => {}, addClass: () => {} };
+
+	tab.display();
+	// The general toggles have no heading here; their own test above covers them.
+	assert.deepEqual(__settingGroupHeadings, PAGE_NAMES.filter((name) => name !== "General"));
+});
+
+test("adding or editing from a list page updates that list", () => {
+	const plugin = makePlugin();
+	plugin.settings.pluginList = ["owner/example"];
+	const tab = new BratSettingsTab(plugin.app, plugin);
+	let updates = 0;
+	tab.update = () => void updates++;
+	const definitions = tab.getSettingDefinitions() as unknown as Definition[];
+	const submit: ((() => void) | undefined)[] = [];
+	plugin.betaPlugins.displayAddNewPluginModal = (...args) => void submit.push(args[5]);
+	const originalOpen = AddNewTheme.prototype.open;
+	AddNewTheme.prototype.open = function (this: AddNewTheme) {
+		submit.push(this.onSubmitted);
+	};
+	try {
+		renderAddRow(listOn(definitions, PLUGINS_PAGE)).buttons[0].click();
+		renderAddRow(listOn(definitions, THEMES_PAGE)).buttons[0].click();
+		const row = new FakeSetting();
+		listOn(definitions, PLUGINS_PAGE).items?.[1].render?.(row as unknown as Setting, {} as SettingGroup);
+		row.buttons.find((button) => button.icon === "edit")?.click();
+	} finally {
+		AddNewTheme.prototype.open = originalOpen;
+	}
+
+	assert.equal(submit.length, 3);
+	for (const onSubmitted of submit) onSubmitted?.();
+	assert.equal(updates, 3);
+});
+
 
 test("legacy display saves valid minimum release ages and ignores invalid input", async () => {
 	const plugin = makePlugin();
@@ -230,7 +470,7 @@ test("legacy display saves valid minimum release ages and ignores invalid input"
 test("declarative general settings render the minimum release age field", async () => {
 	const plugin = makePlugin();
 	plugin.settings.minimumReleaseAgeDays = 3;
-	const renderers = (definitionsFor(plugin)[0].items ?? []).flatMap((item) => (item.render ? [item.render] : []));
+	const renderers = (pageNamed(definitionsFor(plugin), "General").items ?? []).flatMap((item) => (item.render ? [item.render] : []));
 	assert.equal(renderers.length, 1);
 
 	renderers[0](new ObsidianSetting(null) as unknown as Setting, {} as SettingGroup);
