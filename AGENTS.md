@@ -356,8 +356,9 @@ both gates.
    structure and expected files, code style, TDD and testing strategy,
    boundaries, out-of-scope items, open questions, and shared context. For a
    change to a shipped spec, write a delta spec and park scope growth in
-   out-of-scope. Save the spec in `docs/specs/` and record the Gate 1 proposal
-   and human verdict with date and source. Present a short summary and open
+   out-of-scope. Publish the spec as the `spec` artifact on the issue
+   (`npm run harness:record -- spec --issue <n> --body-file spec.md`) and record
+   the Gate 1 proposal and human verdict with date and source. Present a short summary and open
    questions, then stop: “Approve this spec, or what should change?” Do not
    plan, write tests, or implement before approval. Silence is not approval.
 
@@ -368,7 +369,7 @@ both gates.
    criterion. Present the mapping line by line: SC → KT, observable behaviour,
    test level, expected file and command, expected RED result. Cover positive
    behaviour, boundaries, invalid input, failure cleanup, regressions, and
-   named non-goals. Save the mapping in the plan under `docs/plans/`, then
+   named non-goals. Publish the mapping as the `key-tests` artifact, then
    stop and ask: “Do these key tests faithfully cover SC1…SCn? Approve or
    request changes.” Record the Gate 2 proposal and verdict. No production
    implementation begins before this approval.
@@ -376,10 +377,12 @@ both gates.
 After both gates, follow the test-driven cycle at the layer that observes the
 behaviour. Stop at RED: show the failing test, the observed failure, and the
 criterion it covers, then wait for explicit human confirmation before
-implementing. Write the minimum code that turns it green, refactor under a
-green suite, and record the verification under `docs/verification/`: commands
-and actual output, criterion-by-criterion results, changed files, and remaining
-limitations.
+implementing. Write the minimum code that turns it green and refactor under a
+green suite. Then publish the verification as the `verification` artifact
+against the pull request, pinned to the commit it describes
+(`npm run harness:record -- verification --pr <n> --body-file v.md --commit <sha>`):
+commands and actual output, criterion-by-criterion results, changed files, and
+remaining limitations.
 
 Small, unambiguous changes such as a typo fix or a documentation-only edit skip
 the full ceremony. Pure refactors, docs, and config need the existing suite
@@ -389,26 +392,27 @@ human agreement, and it cannot merge without a criterion and a test.
 
 ## Work records
 
-The repository is the durable work record; chat is not. Commit the three
-linked records with the change. See `docs/README.md` for the layout and the
-cold-start check.
+The tracker is the durable work record; chat and the diff are not. The three
+records live beside the work, on the issue or the pull request, and are never
+committed as files:
 
-- `docs/specs/YYYY-MM-DD-<slug>.md` — parent record: original request and why
-  it matters, full versioned spec, numbered success criteria, Gate 1 proposal
-  and human verdict with date and source, links to deferred items, shared
-  context.
-- `docs/plans/YYYY-MM-DD-<slug>.md` — child implementation plan: link to the
-  spec, scope owned, inherited acceptance criteria with SC ids preserved,
-  key-test mapping (SC → KT, level, command or file, expected RED), Gate 2
-  proposal and verdict, task breakdown.
-- `docs/verification/YYYY-MM-DD-<slug>.md` — evidence record: exact commands
-  and actual output, criterion-by-criterion results, changed files, unresolved
-  limitations.
+| Record | Where | Command |
+|---|---|---|
+| `spec` | the issue, before a pull request exists | `npm run harness:record -- spec --issue <n> --body-file spec.md` |
+| `key-tests` | the issue, or the draft pull request | `npm run harness:record -- key-tests --issue <n> --body-file kt.md` |
+| `verification` | the pull request, pinned to the commit tested | `npm run harness:record -- verification --pr <n> --body-file v.md --commit <sha>` |
 
-Preserve stable SC and KT identifiers across all three files so every test and
-result traces to a requirement. Give deferred scope its own linked note or
-follow-up issue with a backlink. Keep the spec stable and small; put execution
-detail and evidence in the plan and verification record.
+The command publishes a named artifact through `gh pr-artifact`, republishing
+updates the same artifact rather than adding another, and where no artifact tab
+is available it posts a comment and says so.
+
+A record is not an approval. Approval is a human comment on the issue or the
+pull request; name the approver, the date and the comment in the next record.
+
+Preserve stable SC and KT identifiers across all three records so every test and
+result traces to a requirement. Give deferred scope its own follow-up issue with
+a backlink. Keep the spec stable and small; put execution detail and evidence in
+the plan and the verification record.
 
 <!-- odh:begin testing v8 -->
 ## Testing

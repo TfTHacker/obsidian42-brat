@@ -4,8 +4,8 @@ BRAT is developed with the help of AI-assisted contributions, which makes a soli
 
 Non-trivial features, behaviour changes, and bug fixes follow two approval gates before implementation:
 
-1. **Gate 1 — specification.** Write the spec with numbered success criteria and an explicit out-of-scope list, save it under `docs/specs/`, and wait for approval. Do not plan or implement before the spec is approved.
-2. **Gate 2 — key-test mapping.** Derive a key test for every success criterion, save the mapping in the plan under `docs/plans/`, and wait for approval of the mapping. A test plan is not evidence that a test passes.
+1. **Gate 1 — specification.** Write the spec with numbered success criteria and an explicit out-of-scope list, publish it on the issue (`npm run harness:record -- spec --issue <n> --body-file spec.md`), and wait for approval. Do not plan or implement before the spec is approved.
+2. **Gate 2 — key-test mapping.** Derive a key test for every success criterion, publish the mapping as the `key-tests` record, and wait for approval of the mapping. A test plan is not evidence that a test passes.
 
 After both approvals, follow test-driven development:
 
@@ -16,4 +16,4 @@ After both approvals, follow test-driven development:
 
 Small, unambiguous changes such as typo fixes and documentation-only edits skip the gates. Behaviour changes still need an acceptance criterion and a test.
 
-Record the approved verdicts and verification output under `docs/specs/`, `docs/plans/`, and `docs/verification/`; see `docs/README.md` for the file layout. `npm run test:unit` is headless and runs in CI on every pull request and before every release. `npm run test:e2e` needs a local Obsidian installation and is not run in CI. If you are contributing with an AI agent, point it at `AGENTS.md` and ask it to follow this gated test-first workflow; review the test before accepting the implementation.
+Record the approved verdicts in a comment on the issue and the verification output as the `verification` record on the pull request, pinned to the commit it describes. Records are artifacts, not committed files. `npm run test:unit` is headless and runs in CI on every pull request and before every release. `npm run test:e2e` needs a local Obsidian installation and is not run in CI. If you are contributing with an AI agent, point it at `AGENTS.md` and ask it to follow this gated test-first workflow; review the test before accepting the implementation.

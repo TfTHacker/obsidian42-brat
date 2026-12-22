@@ -6,13 +6,18 @@
 - Run `npm run test:unit` on a fresh checkout; it must be green before you change
   anything.
 
+Records — the spec, the key-test mapping and the verification — live on the
+issue and the pull request as Markdown artifacts. An artifact is a record, not
+an approval: approval is a comment from a human, named in the next record.
+
 ## Workflow
 
 1. Branch from the active development branch (usually `beta`).
-2. **Gate 1 — specification.** Write the spec with numbered success criteria
-   under `docs/specs/` and wait for approval. Do not plan or implement yet.
+2. **Gate 1 — specification.** Write the spec with numbered success criteria and
+   publish it on the issue (`npm run harness:record -- spec --issue <n>
+   --body-file spec.md`), then wait for approval. Do not plan or implement yet.
 3. **Gate 2 — key-test mapping.** Map each success criterion to an observable
-   test in `docs/plans/` and wait for approval of the mapping.
+   test, publish the mapping as the `key-tests` record, and wait for approval.
 4. Write the approved test first and run it to see it fail for the right reason.
 5. Have the failing test reviewed against the spec before implementing.
 6. Implement the smallest change that makes it pass, then refactor under a green
@@ -20,8 +25,10 @@
 7. Keep the suite green: `npm run test:unit`, `npm run build`, `npm run lint`.
    Run `npm run test:e2e` when your change touches UI, settings, or plugin
    load/unload.
-8. Record verification in `docs/verification/` (or on the child task): commands,
-   output, criterion-by-criterion results, and limitations.
+8. Publish the verification against the pull request, pinned to the commit it
+   describes (`npm run harness:record -- verification --pr <n> --body-file
+   v.md --commit <sha>`): commands, output, criterion-by-criterion results, and
+   limitations.
 9. Commit in Conventional Commit style (`feat:`, `fix:`, `test:`, `docs:`,
    `chore:`), one purpose per commit.
 

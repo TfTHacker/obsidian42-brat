@@ -1,5 +1,5 @@
 {
-  "harnessVersion": "1.9.1",
+  "harnessVersion": "1.9.3",
   "plugin": {
     "id": "obsidian42-brat",
     "name": "BRAT"
