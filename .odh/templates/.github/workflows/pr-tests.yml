@@ -1,0 +1,56 @@
+# @odh:template .github/workflows/pr-tests.yml v2
+name: PR Tests
+
+on:
+  pull_request:
+    branches: [main, master, beta]
+
+permissions:
+  contents: read
+
+env:
+  # Where the harness comes from when the repo does not vendor it.
+  ODH_INSTALL: curl -fsSL https://github.com/johannrichard/obsidian-dev-harness/releases/latest/download/install.sh
+
+jobs:
+  unit-tests:
+    name: unit-tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+        env:
+          HUSKY: 0
+
+      - name: Ensure the harness is installed
+        # A repo that gitignores .odh/ still needs the tools it holds. Fetch
+        # them instead of trusting a committed copy.
+        run: |
+          if [ ! -f .odh/harness.mjs ]; then
+            $ODH_INSTALL | bash -s -- init --apply
+          fi
+
+      - name: Typecheck (when available)
+        run: npm run typecheck --if-present
+
+      - name: Unit tests
+        run: npm run test:unit
+
+      - name: Product changes include tests
+        if: ${{ !contains(github.event.pull_request.labels.*.name, 'skip-test-check') }}
+        env:
+          PR_LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+        run: |
+          git fetch origin "${{ github.base_ref }}"
+          node scripts/check-pr-tests.mjs "origin/${{ github.base_ref }}"

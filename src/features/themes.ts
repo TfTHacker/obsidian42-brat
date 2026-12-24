@@ -1,11 +1,45 @@
-import type { ThemeManifest } from "@obsidian-typings/obsidian-public-1.11.4";
+import type { ThemeManifest } from "@obsidian-typings/obsidian-public-1.13.4";
 import { Notice, normalizePath } from "obsidian";
+import { confirm } from "src/ui/ConfirmModal";
 import { getTranslations } from "../i18n";
 import type BratPlugin from "../main";
 import { addBetaThemeToList, updateBetaThemeLastUpdateChecksum } from "../settings";
 import { isConnectedToInternet } from "../utils/internetconnection";
 import { toastMessage } from "../utils/notifications";
-import { checksumForString, grabChecksumOfThemeCssFile, grabCommmunityThemeCssFile, grabCommmunityThemeManifestFile } from "./githubUtils";
+import { isSafeVaultFolderName } from "../utils/utils";
+import {
+	checksumForString,
+	grabChecksumOfThemeCssFile,
+	grabCommmunityThemeCssFile,
+	grabCommmunityThemeManifestFile,
+	grabLastCommitDateForFile,
+} from "./githubUtils";
+import { getMinimumReleaseAge, getReleaseAgeCutoff, isOldEnough } from "./releaseAge";
+import { isAllowedByPause, removeUpdatePause } from "./updatePause";
+
+type ThemeCssFile = "theme.css" | "theme-beta.css";
+
+const getThemeCssFileOrder = (preferStableThemeCss: boolean): ThemeCssFile[] => {
+	return preferStableThemeCss ? ["theme.css", "theme-beta.css"] : ["theme-beta.css", "theme.css"];
+};
+
+const grabPreferredThemeCssFile = async (
+	plugin: BratPlugin,
+	repository: string,
+): Promise<{ fileName: ThemeCssFile; css: string } | null> => {
+	for (const fileName of getThemeCssFileOrder(plugin.settings.preferStableThemeCss)) {
+		const themeCss = await grabCommmunityThemeCssFile(repository, fileName === "theme-beta.css", plugin.settings.debuggingMode);
+		if (themeCss) return { fileName, css: themeCss };
+	}
+
+	return null;
+};
+
+/** Whether the last change to a theme file is old enough. An unknown date is not, as long as there is a waiting period */
+const isThemeFileOldEnough = async (repository: string, fileName: ThemeCssFile, minimumAge: number): Promise<boolean> => {
+	const cutoff = getReleaseAgeCutoff(minimumAge);
+	return !cutoff || isOldEnough(new Date(await grabLastCommitDateForFile(repository, fileName)), cutoff);
+};
 
 /**
  * Installs or updates a theme
@@ -18,14 +52,26 @@ import { checksumForString, grabChecksumOfThemeCssFile, grabCommmunityThemeCssFi
  */
 export const themeSave = async (plugin: BratPlugin, cssGithubRepository: string, newInstall: boolean): Promise<boolean> => {
 	const text = getTranslations().themeMessages;
-	// test for themes-beta.css
-	let themeCss = await grabCommmunityThemeCssFile(cssGithubRepository, true, plugin.settings.debuggingMode);
-	// grabe themes.css if no beta
-	if (!themeCss) themeCss = await grabCommmunityThemeCssFile(cssGithubRepository, false, plugin.settings.debuggingMode);
+	const themeFile = await grabPreferredThemeCssFile(plugin, cssGithubRepository);
 
-	if (!themeCss) {
+	if (!themeFile) {
 		toastMessage(plugin, text.noThemeCssFile);
 		return false;
+	}
+	const themeCss = themeFile.css;
+
+	// Updates are checked before they get here
+	if (newInstall) {
+		const minimumAge = getMinimumReleaseAge(plugin);
+		if (!(await isThemeFileOldEnough(cssGithubRepository, themeFile.fileName, minimumAge))) {
+			const installAnyway = await confirm({
+				app: plugin.app,
+				title: "New theme version",
+				okButtonText: "Install anyway",
+				message: `${cssGithubRepository} changed recently, or its last change could not be checked. You chose to wait until changes are at least ${minimumAge} days old. Do you want to install it anyway?`,
+			});
+			if (!installAnyway) return false;
+		}
 	}
 
 	const themeManifest = await grabCommmunityThemeManifestFile(cssGithubRepository, plugin.settings.debuggingMode);
@@ -34,7 +80,25 @@ export const themeSave = async (plugin: BratPlugin, cssGithubRepository: string,
 		return false;
 	}
 
-	const manifestInfo = (await JSON.parse(themeManifest)) as ThemeManifest;
+	let manifestInfo: ThemeManifest;
+	try {
+		manifestInfo = JSON.parse(themeManifest) as ThemeManifest;
+	} catch (error) {
+		console.error("BRAT - invalid theme manifest.json", cssGithubRepository, error);
+		toastMessage(plugin, text.noManifestFile);
+		return false;
+	}
+
+	// Security: the theme name comes verbatim from the remote manifest and is
+	// concatenated into the install path (.obsidian/themes/<name>). Reject names
+	// containing path separators or ".." so a malicious theme cannot escape the
+	// themes folder and overwrite other files.
+	if (!isSafeVaultFolderName(manifestInfo.name)) {
+		const msg = text.unsafeThemeName(cssGithubRepository, manifestInfo.name);
+		console.error("BRAT - unsafe theme name", cssGithubRepository, manifestInfo.name);
+		toastMessage(plugin, msg);
+		return false;
+	}
 
 	const themeTargetFolderPath = normalizePath(themesRootPath(plugin) + manifestInfo.name);
 
@@ -70,26 +134,48 @@ export const themeSave = async (plugin: BratPlugin, cssGithubRepository: string,
  *
  * @param plugin   - ThePlugin
  * @param showInfo - provide  notices during the update proces
+ * @param trigger  - what started the update, as a paused theme can allow one and not the other
  *
  */
-export const themesCheckAndUpdates = async (plugin: BratPlugin, showInfo: boolean): Promise<void> => {
+export const themesCheckAndUpdates = async (
+	plugin: BratPlugin,
+	showInfo: boolean,
+	trigger: "startup" | "updateAll" = "updateAll",
+): Promise<void> => {
 	if (!(await isConnectedToInternet())) {
 		console.debug("BRAT: No internet detected.");
 		return;
 	}
 	let newNotice: Notice | undefined;
-	const msg1 = "Checking for beta theme updates STARTED";
+	const msg1 = "Checking for theme updates STARTED";
 	await plugin.log(msg1, true);
 	if (showInfo && plugin.settings.notificationsEnabled) newNotice = new Notice(`BRAT\n${msg1}`, 30000);
+	const waitingThemes: string[] = [];
+	const pausedThemes: string[] = [];
 	for (const t of plugin.settings.themesList) {
-		// first test to see if theme-beta.css exists
-		let lastUpdateOnline = await grabChecksumOfThemeCssFile(t.repo, true, plugin.settings.debuggingMode);
-		// if theme-beta.css does NOT exist, try to get theme.css
-		if (lastUpdateOnline === "0") lastUpdateOnline = await grabChecksumOfThemeCssFile(t.repo, false, plugin.settings.debuggingMode);
-		console.debug("BRAT: lastUpdateOnline", lastUpdateOnline);
-		if (lastUpdateOnline !== t.lastUpdate) await themeSave(plugin, t.repo, false);
+		if (!isAllowedByPause(plugin, "theme", t.repo, trigger)) {
+			pausedThemes.push(t.repo);
+			continue;
+		}
+		// Guard each theme independently so one bad manifest/repo doesn't abort the
+		// whole update loop (and leave the "STARTED" notice hanging).
+		try {
+			const themeFile = await grabPreferredThemeCssFile(plugin, t.repo);
+			const lastUpdateOnline = themeFile ? checksumForString(themeFile.css) : "0";
+			console.debug("BRAT: lastUpdateOnline", lastUpdateOnline);
+			if (lastUpdateOnline === t.lastUpdate) continue;
+			if (themeFile && !(await isThemeFileOldEnough(t.repo, themeFile.fileName, getMinimumReleaseAge(plugin, t.minimumReleaseAgeDays)))) {
+				waitingThemes.push(t.repo);
+				continue;
+			}
+			await themeSave(plugin, t.repo, false);
+		} catch (error) {
+			console.error("BRAT - theme update failed", t.repo, error);
+		}
 	}
-	const msg2 = "Checking for beta theme updates COMPLETED";
+	const waitingText = waitingThemes.length ? `\nChanged, but not old enough yet: ${waitingThemes.join(", ")}` : "";
+	const pausedText = pausedThemes.length ? `\nSkipped because updates are paused: ${pausedThemes.join(", ")}` : "";
+	const msg2 = `Checking for theme updates COMPLETED${waitingText}${pausedText}`;
 	await plugin.log(msg2, true);
 	if (showInfo) {
 		if (plugin.settings.notificationsEnabled && newNotice) newNotice.hide();
@@ -106,6 +192,7 @@ export const themesCheckAndUpdates = async (plugin: BratPlugin, showInfo: boolea
  */
 export const themeDelete = (plugin: BratPlugin, cssGithubRepository: string): void => {
 	const text = getTranslations().themeMessages;
+	removeUpdatePause(plugin, "theme", cssGithubRepository);
 	plugin.settings.themesList = plugin.settings.themesList.filter((t) => t.repo !== cssGithubRepository);
 	void plugin.saveSettings();
 	const msg = text.removed(cssGithubRepository);

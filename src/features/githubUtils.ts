@@ -1,13 +1,7 @@
-import {
-	type RequestUrlParam,
-	type RequestUrlResponse,
-	requestUrl,
-} from "obsidian";
+import { type RequestUrlParam, type RequestUrlResponse, requestUrl } from "obsidian";
 import { compare as compareVersions, coerce as semverCoerce } from "semver";
-import {
-	GHRateLimitError,
-	GitHubResponseError,
-} from "../utils/GitHubAPIErrors";
+import { GHRateLimitError, GitHubResponseError } from "../utils/GitHubAPIErrors";
+import { getReleaseDate, isOldEnough } from "./releaseAge";
 
 export interface ReleaseVersion {
 	version: string; // The tag name of the release
@@ -67,15 +61,12 @@ export const scrubRepositoryUrl = (address: string): string => {
 };
 
 const TOKEN_PREFIXES = ["ghp_", "github_pat_"];
-const TOKEN_REGEXP =
-	/^(gh[ps]_[a-zA-Z0-9]{36}|github_pat_[a-zA-Z0-9]{22}_[a-zA-Z0-9]{59})$/;
+const TOKEN_REGEXP = /^(gh[ps]_[a-zA-Z0-9]{36}|github_pat_[a-zA-Z0-9]{22}_[a-zA-Z0-9]{59})$/;
 
 /**
  * Normalizes all keys in an object to lowercase.
  */
-const normalizeHeaders = (
-	headers: Record<string, string>,
-): Record<string, string> => {
+const normalizeHeaders = (headers: Record<string, string>): Record<string, string> => {
 	return Object.keys(headers).reduce(
 		(acc, key) => {
 			acc[key.toLowerCase()] = headers[key];
@@ -93,22 +84,15 @@ const normalizeHeaders = (
  * @param repository - Optional repository name (to be used when validating private repository access)
  * @returns Token information including scopes, permissions, and rate limits
  */
-export const validateGitHubToken = async (
-	personalAccessToken: string,
-	repository?: string,
-): Promise<GitHubTokenInfo> => {
+export const validateGitHubToken = async (personalAccessToken: string, repository?: string): Promise<GitHubTokenInfo> => {
 	// Check scopes & token prefix
 	const validScopes: string[] = ["repo", "public_repo", "metadata=read"];
-	const hasValidPrefix = TOKEN_PREFIXES.some((prefix) =>
-		personalAccessToken.toLowerCase().startsWith(prefix.toLowerCase()),
-	);
+	const hasValidPrefix = TOKEN_PREFIXES.some((prefix) => personalAccessToken.toLowerCase().startsWith(prefix.toLowerCase()));
 	const hasValidFormat = TOKEN_REGEXP.test(personalAccessToken);
 
 	if (!hasValidPrefix || !hasValidFormat) {
 		const error: TokenValidationError = {
-			type: !hasValidPrefix
-				? TokenErrorType.INVALID_PREFIX
-				: TokenErrorType.INVALID_FORMAT,
+			type: !hasValidPrefix ? TokenErrorType.INVALID_PREFIX : TokenErrorType.INVALID_FORMAT,
 			message: "Invalid token format",
 			details: {
 				validPrefixes: TOKEN_PREFIXES,
@@ -135,9 +119,7 @@ export const validateGitHubToken = async (
 	try {
 		// Create a time-based "hash" that's likely an invalid repo in case no repository is given
 		const timestamp = Date.now() % 1000;
-		const repo = repository
-			? repository
-			: `user${timestamp}/repo${timestamp % 100}`;
+		const repo = repository ? repository : `user${timestamp}/repo${timestamp % 100}`;
 		// Use an invalid URL to force an error response with headers
 		await gitHubRequest({
 			url: `https://api.github.com/repos/${repo}`,
@@ -183,17 +165,13 @@ export const validateGitHubToken = async (
 		// Parse accepted permissions from header
 		const rawExpirationDate = headers["github-authentication-token-expiration"];
 		const parsedDate = rawExpirationDate ? new Date(rawExpirationDate) : null;
-		const validDate =
-			parsedDate && !Number.isNaN(parsedDate.getTime())
-				? parsedDate.toISOString()
-				: null;
+		const validDate = parsedDate && !Number.isNaN(parsedDate.getTime()) ? parsedDate.toISOString() : null;
 
 		const tokenInfo: GitHubTokenInfo = {
 			validToken: false,
 			currentScopes: headers["x-oauth-scopes"]?.split(", ") ?? [],
 			acceptedScopes: headers["x-accepted-oauth-scopes"]?.split(", ") ?? [],
-			acceptedPermissions:
-				headers["x-accepted-github-permissions"]?.split(", ") ?? [],
+			acceptedPermissions: headers["x-accepted-github-permissions"]?.split(", ") ?? [],
 			expirationDate: validDate,
 			rateLimit: {
 				limit: Number.parseInt(headers["x-ratelimit-limit"] ?? "0", 10),
@@ -210,10 +188,7 @@ export const validateGitHubToken = async (
 		};
 
 		// Check token expiration
-		if (
-			tokenInfo.expirationDate &&
-			new Date(tokenInfo.expirationDate) < new Date()
-		) {
+		if (tokenInfo.expirationDate && new Date(tokenInfo.expirationDate) < new Date()) {
 			tokenInfo.error = {
 				type: TokenErrorType.EXPIRED,
 				message: "Token has expired",
@@ -227,20 +202,14 @@ export const validateGitHubToken = async (
 		// Check scopes
 		const hasValidScope =
 			tokenInfo.currentScopes.some((scope) => validScopes.includes(scope)) ||
-			tokenInfo.acceptedPermissions.some((scope) =>
-				validScopes.includes(scope),
-			);
+			tokenInfo.acceptedPermissions.some((scope) => validScopes.includes(scope));
 
 		if (!hasValidScope) {
 			tokenInfo.error = {
 				type: TokenErrorType.INSUFFICIENT_SCOPE,
-				message:
-					"Token lacks required scopes. Check documentation for requirements.",
+				message: "Token lacks required scopes. Check documentation for requirements.",
 				details: {
-					currentScopes: [
-						...tokenInfo.acceptedScopes,
-						...tokenInfo.acceptedPermissions,
-					],
+					currentScopes: [...tokenInfo.acceptedScopes, ...tokenInfo.acceptedPermissions],
 				},
 			};
 			return tokenInfo;
@@ -251,11 +220,7 @@ export const validateGitHubToken = async (
 	}
 };
 
-export const isPrivateRepo = async (
-	repository: string,
-	debugLogging = true,
-	accessToken = "",
-): Promise<boolean> => {
+export const isPrivateRepo = async (repository: string, debugLogging = true, accessToken = ""): Promise<boolean> => {
 	const URL = `https://api.github.com/repos/${repository}`;
 	try {
 		const response: RequestUrlResponse = await gitHubRequest({
@@ -281,44 +246,58 @@ export const isPrivateRepo = async (
 	}
 };
 
+const RELEASES_PER_PAGE = 100; // maximum page size of the GitHub API
+const MAX_RELEASE_PAGES = 10; // safety stop, so one repository cannot use up the rate limit
+
 /**
- * Fetches available release versions from a GitHub repository
+ * Fetches available release versions from a GitHub repository.
+ * GitHub returns at most 100 releases per request, so this keeps requesting
+ * pages until it has all of them (up to 1000 releases). If a later page fails,
+ * the versions loaded so far are returned.
  *
  * @param repository - path to GitHub repository in format USERNAME/repository
  * @returns array of version strings, or null if error
  */
-export const fetchReleaseVersions = async (
-	repository: string,
-	debugLogging = true,
-	accessToken = "",
-): Promise<ReleaseVersion[] | null> => {
+export const fetchReleaseVersions = async (repository: string, debugLogging = true, accessToken = ""): Promise<ReleaseVersion[] | null> => {
 	const apiUrl = `https://api.github.com/repos/${repository}/releases`;
 	try {
-		const response: RequestUrlResponse = await gitHubRequest({
-			url: `${apiUrl}?per_page=100`,
-			headers: accessToken
-				? {
-						Authorization: `Token ${accessToken}`,
-					}
-				: {},
-		});
-		const data = response.json as unknown;
-		if (!Array.isArray(data)) return null;
-		return data.map((release: { tag_name: string; prerelease: boolean }) => ({
-			version: release.tag_name,
-			prerelease: release.prerelease,
-		}));
+		const versions: ReleaseVersion[] = [];
+		for (let page = 1; page <= MAX_RELEASE_PAGES; page++) {
+			let response: RequestUrlResponse;
+			try {
+				response = await gitHubRequest({
+					url: `${apiUrl}?per_page=${RELEASES_PER_PAGE}&page=${page}`,
+					headers: accessToken
+						? {
+								Authorization: `Token ${accessToken}`,
+							}
+						: {},
+				});
+			} catch (error) {
+				// Nothing loaded yet: let the caller report the problem
+				if (versions.length === 0) throw error;
+				// Otherwise the newest versions are still usable, so keep those
+				console.error(`BRAT: could not load all releases of ${repository}, showing the newest ${versions.length}`, error);
+				break;
+			}
+			const data = response.json as unknown;
+			if (!Array.isArray(data)) return null;
+			versions.push(
+				...data.map((release: { tag_name: string; prerelease: boolean }) => ({
+					version: release.tag_name,
+					prerelease: release.prerelease,
+				})),
+			);
+			if (data.length < RELEASES_PER_PAGE) break;
+		}
+		return versions;
 	} catch (error) {
-		if (
-			error instanceof GHRateLimitError ||
-			error instanceof GitHubResponseError
-		) {
+		if (error instanceof GHRateLimitError || error instanceof GitHubResponseError) {
 			// Special handling for rate limit errors
 			throw error; // Rethrow rate limit errors
 		}
 
-		if (debugLogging)
-			console.error("Error in fetchReleaseVersions", apiUrl, error);
+		if (debugLogging) console.error("Error in fetchReleaseVersions", apiUrl, error);
 		return null;
 	}
 };
@@ -342,9 +321,7 @@ export const grabReleaseFileFromRepository = async (
 	try {
 		// get the asset based on the asset url in the release
 		// We can use this both for private and public repos
-		const asset = release.assets.find(
-			(asset: { name: string }) => asset.name === fileName,
-		);
+		const asset = release.assets.find((asset: { name: string }) => asset.name === fileName);
 		if (!asset) {
 			return null;
 		}
@@ -370,8 +347,7 @@ export const grabReleaseFileFromRepository = async (
 		if (error instanceof GHRateLimitError) {
 			throw error;
 		}
-		if (debugLogging)
-			console.error("error in grabReleaseFileFromRepository", release, error);
+		if (debugLogging) console.error("error in grabReleaseFileFromRepository", release, error);
 		return null;
 	}
 };
@@ -384,18 +360,13 @@ export interface CommunityPlugin {
 	repo: string;
 }
 
-export const grabCommmunityPluginList = async (
-	debugLogging = true,
-): Promise<CommunityPlugin[] | null> => {
-	const pluginListUrl =
-		"https://raw.githubusercontent.com/obsidianmd/obsidian-releases/HEAD/community-plugins.json";
+export const grabCommmunityPluginList = async (debugLogging = true): Promise<CommunityPlugin[] | null> => {
+	const pluginListUrl = "https://raw.githubusercontent.com/obsidianmd/obsidian-releases/HEAD/community-plugins.json";
 	try {
 		const response: RequestUrlResponse = await requestUrl({
 			url: pluginListUrl,
 		});
-		return response.status === 404
-			? null
-			: (response.json as CommunityPlugin[]);
+		return response.status === 404 ? null : (response.json as CommunityPlugin[]);
 	} catch (error) {
 		if (debugLogging) console.error("error in grabCommmunityPluginList", error);
 		return null;
@@ -408,11 +379,8 @@ export interface CommunityTheme {
 	repo: string;
 }
 
-export const grabCommmunityThemesList = async (
-	debugLogging = true,
-): Promise<CommunityTheme[] | null> => {
-	const themesUrl =
-		"https://raw.githubusercontent.com/obsidianmd/obsidian-releases/HEAD/community-css-themes.json";
+export const grabCommmunityThemesList = async (debugLogging = true): Promise<CommunityTheme[] | null> => {
+	const themesUrl = "https://raw.githubusercontent.com/obsidianmd/obsidian-releases/HEAD/community-css-themes.json";
 	try {
 		const response: RequestUrlResponse = await requestUrl({ url: themesUrl });
 		return response.status === 404 ? null : (response.json as CommunityTheme[]);
@@ -432,25 +400,102 @@ export const grabCommmunityThemeCssFile = async (
 		const response: RequestUrlResponse = await requestUrl({ url: themesUrl });
 		return response.status === 404 ? null : response.text;
 	} catch (error) {
-		if (debugLogging)
-			console.error("error in grabCommmunityThemeCssFile", error);
+		if (debugLogging) console.error("error in grabCommmunityThemeCssFile", error);
 		return null;
 	}
 };
 
-export const grabCommmunityThemeManifestFile = async (
-	repositoryPath: string,
-	debugLogging = true,
-): Promise<string | null> => {
+export const grabCommmunityThemeManifestFile = async (repositoryPath: string, debugLogging = true): Promise<string | null> => {
 	const themesUrl = `https://raw.githubusercontent.com/${repositoryPath}/HEAD/manifest.json`;
 	try {
 		const response: RequestUrlResponse = await requestUrl({ url: themesUrl });
 		return response.status === 404 ? null : response.text;
 	} catch (error) {
-		if (debugLogging)
-			console.error("error in grabCommmunityThemeManifestFile", error);
+		if (debugLogging) console.error("error in grabCommmunityThemeManifestFile", error);
 		return null;
 	}
+};
+
+/** A CSS file on GitHub. Without a branch, it is the default branch */
+export interface SnippetSource {
+	repo: string;
+	path: string;
+	branch?: string;
+}
+
+/**
+ * Reads a link to a CSS file on GitHub, `user/repository/path/file.css`, or just a repository
+ *
+ * @returns the source, with an empty path if only a repository is given, or null if it is none of these
+ */
+export const parseSnippetAddress = (address: string): SnippetSource | null => {
+	const [host = "", site] =
+		address
+			.trim()
+			.match(
+				/^(?:https?:\/\/)?(?:www\.)?(github|raw\.githubusercontent)\.com\//i,
+			) ?? [];
+	const isLink = host !== "";
+	const isRawLink = isLink && site.toLowerCase() !== "github";
+	let cleaned = address.trim().slice(host.length);
+	if (isLink) {
+		try {
+			cleaned = decodeURIComponent(cleaned.replace(/[?#].*$/, ""));
+		} catch {
+			return null;
+		}
+	}
+	const [user, name, ...rest] = cleaned.split("/").filter(Boolean);
+	if (!name || user.includes(":")) return null;
+	const repo = `${user}/${name.replace(/\.git$/i, "")}`;
+
+	let branch: string | undefined;
+	// Links contain the branch: user/repository/blob/main/file.css
+	if (isRawLink || ["blob", "raw", "tree"].includes(rest[0])) {
+		if (!isRawLink) rest.shift();
+		if (rest[0] === "refs" && ["heads", "tags"].includes(rest[1]))
+			rest.splice(0, 2);
+		branch = rest.shift();
+		if (branch === "HEAD") branch = undefined;
+	}
+	const path = rest.join("/");
+	if (path.toLowerCase().endsWith(".css"))
+		return { repo, path, ...(branch && { branch }) };
+	// A link to a folder offers the files of the repository
+	return path === "" || isLink ? { repo, path: "", ...(branch && { branch }) } : null;
+};
+
+export const grabSnippetCssFile = async (
+	{ repo, path, branch = "HEAD" }: SnippetSource,
+	debugLogging = false,
+): Promise<string | null> => {
+	const encodedPath = path.split("/").map(encodeURIComponent).join("/");
+	try {
+		const response = await requestUrl({
+			url: `https://raw.githubusercontent.com/${repo}/${encodeURIComponent(branch)}/${encodedPath}`,
+		});
+		return response.status === 404 ? null : response.text;
+	} catch (error) {
+		if (debugLogging) console.error("error in grabSnippetCssFile", error);
+		return null;
+	}
+};
+
+/** The paths of all CSS files in a repository */
+export const grabSnippetList = async (
+	{ repo, branch = "HEAD" }: SnippetSource,
+	accessToken = "",
+): Promise<string[]> => {
+	const response = await gitHubRequest({
+		headers: accessToken ? { Authorization: `Token ${accessToken}` } : {},
+		url: `https://api.github.com/repos/${repo}/git/trees/${encodeURIComponent(branch)}?recursive=1`,
+	});
+	const { tree } = response.json as { tree: { path: string; type: string }[] };
+	return tree
+		.filter(
+			({ path, type }) => type === "blob" && path.toLowerCase().endsWith(".css"),
+		)
+		.map(({ path }) => path);
 };
 
 const checksum = (str: string): number => {
@@ -465,16 +510,8 @@ export const checksumForString = (str: string): string => {
 	return checksum(str).toString();
 };
 
-export const grabChecksumOfThemeCssFile = async (
-	repositoryPath: string,
-	betaVersion: boolean,
-	debugLogging: boolean,
-): Promise<string> => {
-	const themeCss = await grabCommmunityThemeCssFile(
-		repositoryPath,
-		betaVersion,
-		debugLogging,
-	);
+export const grabChecksumOfThemeCssFile = async (repositoryPath: string, betaVersion: boolean, debugLogging: boolean): Promise<string> => {
+	const themeCss = await grabCommmunityThemeCssFile(repositoryPath, betaVersion, debugLogging);
 	return themeCss ? checksumForString(themeCss) : "0";
 };
 
@@ -496,20 +533,13 @@ export const grabLastCommitInfoForFile = async (
 		const response: RequestUrlResponse = await requestUrl({ url: url });
 		return response.status === 404 ? null : (response.json as CommitInfo[]);
 	} catch (error) {
-		if (debugLogging)
-			console.error("error in grabLastCommitInfoForAFile", error);
+		if (debugLogging) console.error("error in grabLastCommitInfoForAFile", error);
 		return null;
 	}
 };
 
-export const grabLastCommitDateForFile = async (
-	repositoryPath: string,
-	path: string,
-): Promise<string> => {
-	const test: CommitInfo[] | null = await grabLastCommitInfoForFile(
-		repositoryPath,
-		path,
-	);
+export const grabLastCommitDateForFile = async (repositoryPath: string, path: string): Promise<string> => {
+	const test: CommitInfo[] | null = await grabLastCommitInfoForFile(repositoryPath, path);
 	if (test && test.length > 0 && test[0].commit.committer?.date) {
 		return test[0].commit.committer.date;
 	}
@@ -526,8 +556,13 @@ export type Release = {
 		name: string;
 		url: string;
 		browser_download_url: string;
+		updated_at?: string;
 	}[];
 };
+
+const OLDER_RELEASES_PER_PAGE = 30; // GitHub's default page size
+
+const hasManifest = (release: Release): boolean => release.assets.some((asset) => asset.name === "manifest.json");
 
 /**
  * Gets either a specific release or the latest release from a GitHub repository
@@ -538,6 +573,8 @@ export type Release = {
  * @param debugLogging - Enable debug logging (default: false)
  * @param isPrivate - Whether the repository is private (default: false)
  * @param personalAccessToken - GitHub personal access token for private repos
+ * @param searchOlderReleases - Look past the newest releases when none of them is stable. Costs extra requests (default: false)
+ * @param publishedBefore - Only accept releases that did not change after this moment, and look past the newest ones to find one
  * @returns Promise<Release | null> Release information or null if not found/error
  *
  * @example
@@ -560,6 +597,8 @@ export const grabReleaseFromRepository = async (
 	debugLogging = false,
 	isPrivate = false,
 	personalAccessToken?: string,
+	searchOlderReleases = false,
+	publishedBefore?: Date,
 ): Promise<Release | null> => {
 	try {
 		const apiUrl =
@@ -571,7 +610,9 @@ export const grabReleaseFromRepository = async (
 			Accept: "application/vnd.github.v3+json",
 		};
 
-		if ((isPrivate && personalAccessToken) || personalAccessToken) {
+		// A token raises rate limits on public repos too, so attach it whenever present
+		// (the previous `(isPrivate && token) || token` was just `token`).
+		if (personalAccessToken) {
 			headers.Authorization = `Token ${personalAccessToken}`;
 		}
 
@@ -593,11 +634,28 @@ export const grabReleaseFromRepository = async (
 					? (responseJson as Release[])
 					: [];
 
+		// The newest releases can all be pre-releases or too new, so look further back for a suitable one
+		const isCandidate = (release: Release): boolean =>
+			(includePrereleases || !release.prerelease) &&
+			hasManifest(release) &&
+			(!publishedBefore || isOldEnough(getReleaseDate(release), publishedBefore));
+		if (((searchOlderReleases && !includePrereleases) || publishedBefore) && (!version || version === "latest")) {
+			let lastPageSize = releases.length;
+			for (let page = 2; page <= MAX_RELEASE_PAGES && lastPageSize === OLDER_RELEASES_PER_PAGE && !releases.some(isCandidate); page++) {
+				const nextPage: unknown = (
+					await gitHubRequest({
+						url: `${apiUrl}?per_page=${OLDER_RELEASES_PER_PAGE}&page=${page}`,
+						headers,
+					})
+				).json;
+				const olderReleases = Array.isArray(nextPage) ? (nextPage as Release[]) : [];
+				releases.push(...olderReleases);
+				lastPageSize = olderReleases.length;
+			}
+		}
+
 		if (debugLogging) {
-			console.error(
-				`grabReleaseFromRepository for ${repositoryPath}:`,
-				releases,
-			);
+			console.error(`grabReleaseFromRepository for ${repositoryPath}:`, releases);
 		}
 		return (
 			releases
@@ -626,16 +684,15 @@ export const grabReleaseFromRepository = async (
 					if (aDate > bDate) return -1;
 					return 0;
 				})
-				.filter((release) => includePrereleases || !release.prerelease)[0] ??
-			null
+				.filter((release) => includePrereleases || !release.prerelease)
+				.filter((release) => !publishedBefore || isOldEnough(getReleaseDate(release), publishedBefore))
+				// When no version is requested, skip releases without a manifest.json (e.g. other software released from the same repository)
+				.filter((release) => (version && version !== "latest") || hasManifest(release))[0] ?? null
 		);
 	} catch (error) {
 		// Special handling for rate limit errors
 		if (debugLogging) {
-			console.error(
-				`Error in grabReleaseFromRepository for ${repositoryPath}:`,
-				error,
-			);
+			console.error(`Error in grabReleaseFromRepository for ${repositoryPath}:`, error);
 		}
 		throw error; // Rethrow rate limit errors
 	}
@@ -644,12 +701,8 @@ export const grabReleaseFromRepository = async (
 /**
  *	Wrapper for Obsidian `request` that catches GitHub Rate Limits
  *	@param options - Request options
- *	@param debugLogging - Enable debug logging (default: true)
  */
-export const gitHubRequest = async (
-	options: RequestUrlParam,
-	debugLogging?: true,
-): Promise<RequestUrlResponse> => {
+export const gitHubRequest = async (options: RequestUrlParam): Promise<RequestUrlResponse> => {
 	let limit = 0;
 	let remaining = 0;
 	let reset = 0;
@@ -673,27 +726,17 @@ export const gitHubRequest = async (
 			reset = Number.parseInt(headers["x-ratelimit-reset"], 10);
 		}
 		if (gitHubError.status === 403 && remaining === 0) {
-			const rateLimitError = new GHRateLimitError(
-				limit,
-				remaining,
-				reset,
-				options.url,
+			const rateLimitError = new GHRateLimitError(limit, remaining, reset, options.url);
+			console.error(
+				"BRAT\nGitHub API rate limit exceeded:",
+				`\nRequest: ${rateLimitError.requestUrl}`,
+				`\nRate limits - Remaining: ${rateLimitError.remaining}`,
+				`\nReset in: ${rateLimitError.getMinutesToReset()} minutes`,
 			);
-
-			if (debugLogging) {
-				console.error(
-					"BRAT\nGitHub API rate limit exceeded:",
-					`\nRequest: ${rateLimitError.requestUrl}`,
-					`\nRate limits - Remaining: ${rateLimitError.remaining}`,
-					`\nReset in: ${rateLimitError.getMinutesToReset()} minutes`,
-				);
-			}
 			throw rateLimitError;
 		}
 
-		if (debugLogging) {
-			console.error("GitHub request failed:", error);
-		}
+		console.error("GitHub request failed:", error);
 		throw gitHubError;
 	}
 };

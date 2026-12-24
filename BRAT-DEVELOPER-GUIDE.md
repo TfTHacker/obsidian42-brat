@@ -116,7 +116,7 @@ If you want to provide read-only access to a private repository (e.g. for privat
 
 ## Managing beta plugin and theme lists in settings
 
-The BRAT settings page includes lists for tracked beta plugins and themes.
+The BRAT settings page includes lists for tracked beta plugins, themes and CSS snippets.
 
 ### Beta plugin list
 
@@ -127,14 +127,34 @@ Use this list to manage repositories you added through the command **"add a beta
   - a **frozen** version.
 - A frozen version means BRAT tracks one specific release tag for that repository.
 - Click the **edit** button next to a plugin to change the tracked version and related settings.
+- Each plugin row shows the version BRAT tracks and the version Obsidian has installed, for example **Tracked version: 1.2.0 · Installed: 1.2.0**. The installed version reads **not found** when no installed copy matches, or **unknown** when Obsidian cannot report it.
+- Plugins that track the latest release receive beta versions (releases marked as pre-release on GitHub) by default. To skip those, turn on **Only use stable plugin releases** for all plugins, or set the **Release type** of a single plugin with its **edit** button.
+- Set **Minimum release age (days)** to wait before BRAT installs a new release, for all plugins and themes or for a single one. The age counts from the last time the files of a release changed. If the newest release is too new, BRAT uses the newest one that is old enough. For themes, it waits until the last change to the theme file is old enough. That date comes from the commit, and whoever makes a commit can set its date.
+- To test the next version of a plugin, set its **Release type** to **Betas until the next stable release**. It then gets every beta right away, without the minimum release age. Once a stable release follows a beta, BRAT installs it and switches the plugin to stable releases only.
+- If you switch to stable releases while a newer beta is installed, BRAT keeps the beta until a newer stable release is available.
+- Click the **pause** button next to a plugin to stop its updates for a while, for example when a new version is broken. While it is paused you can still allow single things: the check at startup, the update-all command, updating by hand (allowed by default) and notices.
 - Click the red **X** button next to a plugin to remove it from BRAT tracking.
+- In the sidebar of Obsidian's settings, a small β marks the plugins BRAT tracks. Plugins added with an older BRAT version get the mark at their next update check, or when you install a version again if they are pinned to one.
+- BRAT remembers the plugin id each repository installs. If a later release uses another id, BRAT does not update the plugin and tells you. To install it anyway, use the **edit** button and confirm the new id.
 
 ### Beta theme list
 
 Use this list to manage beta themes tracked by BRAT.
 
+- Click the **pause** button next to a theme to stop its updates. You can still allow the check at startup or the update-all command.
 - Click the red **X** button next to a theme to remove it from BRAT tracking.
 
 > [!NOTE]
 > Removing a plugin or theme from BRAT tracking does not uninstall it from your vault.
 > Remove installed plugins from Settings > Community plugins and installed themes from Settings > Appearance.
+
+### CSS snippet list
+
+BRAT can install CSS snippets from GitHub and keep them up to date. A repository needs no special layout: each entry in the list is one `.css` file.
+
+- To add a snippet, paste the link to its `.css` file. If you enter a repository instead, BRAT lists its `.css` files and you can tick the ones you want. Files that are added to the repository later are not installed automatically.
+- Snippets come from the default branch, or from the branch in the link. Branch names that contain a `/` are not supported.
+- If you change a snippet in your vault, BRAT does not overwrite it with updates.
+- If you delete the file but keep the snippet in the list, BRAT installs it again at the next update check.
+- Removing a snippet from the list keeps the file in your vault.
+Contributions to BRAT itself are covered in [CONTRIBUTING.md](CONTRIBUTING.md).
