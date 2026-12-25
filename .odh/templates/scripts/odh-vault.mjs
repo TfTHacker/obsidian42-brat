@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// @odh:template scripts/odh-vault.mjs v1
+// @odh:template scripts/odh-vault.mjs v2
 /**
  * Disposable Obsidian vaults for e2e runs.
  *
@@ -227,6 +227,18 @@ async function create() {
 
 	const dir = vaultDir(name);
 	const existed = await exists(dir);
+	if (existed) {
+		// Ownership, not containment. A directory under the vault root may be a
+		// real vault whose root the user pointed here, so the marker decides:
+		// without it, replacing or adopting the directory would destroy notes
+		// the harness never created. --force is the caller's explicit override.
+		if (!existsSync(path.join(dir, ".obsidian", MARKER)) && !flag("force")) {
+			die(
+				`refusing to replace ${dir}: not a harness test vault (no .obsidian/${MARKER}). ` +
+					"Pass --force only if this directory can be replaced.",
+			);
+		}
+	}
 	if (existed && !reuse) {
 		await rm(dir, { recursive: true, force: true });
 	} else if (existed && reset === "all") {
@@ -281,6 +293,10 @@ async function create() {
 		const source = path.join(artifactDir, file);
 		if (!(await exists(source))) {
 			if (file === "main.js" || file === "manifest.json") die(`missing build artifact ${source} — build first`);
+			// A reused vault keeps whatever the previous build installed. A
+			// stylesheet this build no longer ships would otherwise be loaded
+			// instead of the current artifact set.
+			await rm(path.join(configDir, file), { force: true });
 			continue;
 		}
 		await cp(source, path.join(configDir, file));
@@ -340,8 +356,17 @@ async function reset() {
 	}
 	if (!(await exists(dir))) die(`no vault at ${dir}`);
 	assertManagedVault(dir, `reset the vault's ${what}`);
-	if (what === "config") await rm(path.join(dir, ".obsidian"), { recursive: true, force: true });
-	else {
+	if (what === "config") {
+		// Keep the marker: it is what lets a later destroy clean this vault up.
+		// Losing it turns a disposable vault into an unmanageable directory.
+		const markerPath = path.join(dir, ".obsidian", MARKER);
+		const marker = existsSync(markerPath) ? await readFile(markerPath, "utf8") : null;
+		await rm(path.join(dir, ".obsidian"), { recursive: true, force: true });
+		if (marker !== null) {
+			await mkdir(path.join(dir, ".obsidian"), { recursive: true });
+			await writeFile(markerPath, marker);
+		}
+	} else {
 		for (const entry of await readdir(dir)) {
 			if (entry === ".obsidian") continue;
 			await rm(path.join(dir, entry), { recursive: true, force: true });

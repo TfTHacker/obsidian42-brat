@@ -111,11 +111,11 @@ export const checks = [
 		async run(ctx) {
 			await activateSettings(ctx);
 			const info = ctx.evalJson(
-				`(function(){ var t = app.setting.activeTab; var c = t.containerEl; var pl = ${settingsOf(ctx)}.pluginList; return JSON.stringify({id: t.id, hasBratClass: c.classList.contains('brat-settings'), hasHeading: (c.innerText||'').indexOf('Beta plugins') >= 0, itemCount: c.querySelectorAll('.brat-plugin-item').length, pluginListLen: pl.length}); })()`,
+				`(function(){ var t = app.setting.activeTab; var c = t.containerEl; var pl = ${settingsOf(ctx)}.pluginList; return JSON.stringify({id: t.id, hasBratClass: c.classList.contains('brat-settings'), hasHeading: (c.innerText||'').indexOf('Plugins') >= 0, itemCount: c.querySelectorAll('.brat-plugin-item').length, pluginListLen: pl.length}); })()`,
 			);
 			ctx.assertEqual(info.id, ctx.pluginId, "active settings tab id");
 			if (!info.hasBratClass) ctx.fail("settings container missing .brat-settings");
-			if (!info.hasHeading) ctx.fail("settings heading 'Beta plugins' not found");
+			if (!info.hasHeading) ctx.fail("settings heading 'Plugins' not found");
 			ctx.assertEqual(info.itemCount, info.pluginListLen, ".brat-plugin-item count");
 			closePanels(ctx);
 			await ctx.sleep(250);
@@ -154,7 +154,7 @@ export const checks = [
 			ctx.assertEqual(info.toggles, 8, "general toggles on the root page");
 			if (info.headings.indexOf("GitHub Personal Access Token") < 0)
 				ctx.fail(`token group heading missing: ${JSON.stringify(info.headings)}`);
-			ctx.assertEqual(info.navigable.join("|"), "Beta plugins|Beta themes|CSS snippet list|Monitoring", "page entries on the root");
+			ctx.assertEqual(info.navigable.join("|"), "Plugins|Themes|CSS snippet list|Monitoring", "page entries on the root");
 			if (!info.values.slice(0, 3).every((value) => /^\d+$/.test(value)))
 				ctx.fail(`page entries must show their count: ${JSON.stringify(info.values)}`);
 			ctx.assertEqual(info.pluginRows, 0, "the plugin list must not be on the root page");

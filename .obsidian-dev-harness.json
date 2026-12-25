@@ -1,5 +1,5 @@
 {
-  "harnessVersion": "1.7.0",
+  "harnessVersion": "1.10.1",
   "plugin": {
     "id": "obsidian42-brat",
     "name": "BRAT"
@@ -35,5 +35,6 @@
       "no-tests-needed"
     ],
     "baseBranch": "main"
-  }
+  },
+  "records": "artifacts"
 }

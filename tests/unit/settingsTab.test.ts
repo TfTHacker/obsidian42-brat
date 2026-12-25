@@ -12,6 +12,10 @@ import {
 	type SettingGroup,
 } from "obsidian";
 import type BratPlugin from "../../src/main";
+import { de } from "../../src/i18n/locales/de";
+import { en } from "../../src/i18n/locales/en";
+import { ja } from "../../src/i18n/locales/ja";
+import { zhCn } from "../../src/i18n/locales/zh-cn";
 import { DEFAULT_SETTINGS, type Settings } from "../../src/settings";
 import AddNewPluginModal from "../../src/ui/AddNewPluginModal";
 import AddNewSnippet from "../../src/ui/AddNewSnippet";
@@ -57,8 +61,8 @@ Object.assign(dom.window.HTMLElement.prototype, {
 	},
 });
 
-const PLUGINS_PAGE = "Beta plugins";
-const THEMES_PAGE = "Beta themes";
+const PLUGINS_PAGE = "Plugins";
+const THEMES_PAGE = "Themes";
 const SNIPPETS_PAGE = "CSS snippet list";
 const PAGE_NAMES = [PLUGINS_PAGE, THEMES_PAGE, SNIPPETS_PAGE, "Monitoring"];
 const LEGACY_GROUP_HEADINGS = ["GitHub Personal Access Token", ...PAGE_NAMES];
@@ -201,6 +205,22 @@ function renderAddRow(list: Definition): FakeSetting {
 afterEach(() => {
 	__setApiVersion("1.13.4");
 	__resetSettingComponents();
+});
+
+test("every locale names the plugin and theme pages without the beta prefix", () => {
+	const headings = {
+		en: [en.settings.betaPluginList.heading, en.settings.betaThemeList.heading],
+		de: [de.settings.betaPluginList.heading, de.settings.betaThemeList.heading],
+		ja: [ja.settings.betaPluginList.heading, ja.settings.betaThemeList.heading],
+		"zh-cn": [zhCn.settings.betaPluginList.heading, zhCn.settings.betaThemeList.heading],
+	};
+
+	assert.deepEqual(headings, {
+		en: ["Plugins", "Themes"],
+		de: ["Plugins", "Themes"],
+		ja: ["プラグイン", "テーマ"],
+		"zh-cn": ["插件", "主题"],
+	});
 });
 
 test("declarative general settings keep every general toggle on the root page", () => {
