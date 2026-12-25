@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// @odh:template scripts/check-pr-tests.mjs v1
+// @odh:template scripts/check-pr-tests.mjs v2
 /**
  * Fails when a pull request changes product source without changing any tests.
  *
@@ -54,8 +54,11 @@ const changedFiles = filesArg
 			.split(",")
 			.map((file) => file.trim())
 			.filter(Boolean)
-	: execFileSync("git", ["diff", "--name-only", `${baseRef}...HEAD`], { encoding: "utf8" })
-			.split(/\r?\n/)
+	: execFileSync("git", ["diff", "--name-only", "-z", `${baseRef}...HEAD`], { encoding: "utf8" })
+			// -z turns off git's path quoting. Without it a non-ASCII path comes
+			// back as "src/caf\303\251.ts", the quote defeats startsWith("src/"),
+			// and the gate reports that no product code changed.
+			.split("\0")
 			.filter(Boolean);
 
 const prefixes = pathArgs.length ? pathArgs : sourcePrefixes;
