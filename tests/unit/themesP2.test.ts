@@ -10,7 +10,7 @@ import {
 	type RequestUrlParam,
 } from "obsidian";
 import { checksumForString } from "../../src/features/githubUtils";
-import { themesCheckAndUpdates } from "../../src/features/themes";
+import { themeSave, themesCheckAndUpdates } from "../../src/features/themes";
 import type BratPlugin from "../../src/main";
 import { DEFAULT_SETTINGS, type Settings, type ThemeInforamtion } from "../../src/settings";
 
@@ -27,6 +27,7 @@ interface ThemePluginFixture {
 	logs: { text: string; verbose: boolean }[];
 	saveSettingsCalls: () => number;
 	setThemeCalls: () => number;
+	filesAtReadThemes: string[][];
 }
 
 function makeThemePlugin(themesList: ThemeInforamtion[], failThemeName?: string): ThemePluginFixture {
@@ -38,6 +39,7 @@ function makeThemePlugin(themesList: ThemeInforamtion[], failThemeName?: string)
 	const logs: { text: string; verbose: boolean }[] = [];
 	let saveSettingsCalls = 0;
 	let setThemeCalls = 0;
+	const filesAtReadThemes: string[][] = [];
 	const adapter = {
 		exists: async () => false,
 		mkdir: async () => {},
@@ -56,6 +58,9 @@ function makeThemePlugin(themesList: ThemeInforamtion[], failThemeName?: string)
 				setTheme: () => {
 					setThemeCalls += 1;
 				},
+				readThemes: async () => {
+					filesAtReadThemes.push([...files.keys()]);
+				},
 			},
 		},
 		log: async (text: string, verbose = false) => {
@@ -72,6 +77,7 @@ function makeThemePlugin(themesList: ThemeInforamtion[], failThemeName?: string)
 		logs,
 		saveSettingsCalls: () => saveSettingsCalls,
 		setThemeCalls: () => setThemeCalls,
+		filesAtReadThemes,
 	};
 }
 
@@ -128,7 +134,7 @@ test("themesCheckAndUpdates returns offline without checking or saving themes", 
 test("themesCheckAndUpdates skips themeSave for an unchanged checksum and logs completion", async () => {
 	const theme = { repo: "owner/theme", name: "Theme", css: "body{color:red}" };
 	const requests = registerThemeRequests([theme]);
-	const fixture = makeThemePlugin([{ repo: theme.repo, lastUpdate: checksumForString(theme.css) }]);
+	const fixture = makeThemePlugin([{ repo: theme.repo, lastUpdate: checksumForString(theme.css), themeName: theme.name }]);
 
 	await themesCheckAndUpdates(fixture.plugin, false);
 
@@ -157,6 +163,7 @@ test("themesCheckAndUpdates updates the matching repository as an existing theme
 	assert.equal(fixture.settings.themesList.length, 1);
 	assert.equal(fixture.settings.themesList[0].repo, theme.repo);
 	assert.equal(fixture.settings.themesList[0].lastUpdate, checksumForString(theme.css));
+	assert.equal(fixture.settings.themesList[0].themeName, theme.name);
 	assert.equal(fixture.saveSettingsCalls(), 1);
 	assert.equal(fixture.setThemeCalls(), 0);
 	assert.equal(fixture.logs[0].text, "Checking for theme updates STARTED");
@@ -226,4 +233,57 @@ test("themesCheckAndUpdates suppresses Notices when showInfo is false", async ()
 		fixture.logs.map((entry) => entry.text),
 		["Checking for theme updates STARTED", "Checking for theme updates COMPLETED"],
 	);
+});
+
+test("themesCheckAndUpdates records the name of an unchanged theme tracked before names were stored, once", async () => {
+	const theme = { repo: "owner/theme", name: "Theme", css: "body{color:red}" };
+	const requests = registerThemeRequests([theme]);
+	const fixture = makeThemePlugin([{ repo: theme.repo, lastUpdate: checksumForString(theme.css) }]);
+
+	await themesCheckAndUpdates(fixture.plugin, false);
+	await themesCheckAndUpdates(fixture.plugin, false);
+
+	assert.equal(fixture.settings.themesList[0].themeName, theme.name);
+	assert.equal(fixture.files.size, 0, "recording the name must not reinstall the theme");
+	assert.equal(requests.filter((url) => url.endsWith("/manifest.json")).length, 1);
+	assert.equal(fixture.saveSettingsCalls(), 1);
+});
+
+test("themesCheckAndUpdates leaves the name unset when the manifest cannot be read", async () => {
+	const css = "body{color:red}";
+	for (const manifest of [__makeResponse(404, ""), __makeResponse(200, "not json"), __makeResponse(200, "{}")]) {
+		__resetRequestUrl();
+		registerOnline([]);
+		__registerRequestUrlHandler(
+			(url: string) => url.endsWith("/theme.css"),
+			() => __makeResponse(200, css),
+		);
+		__registerRequestUrlHandler(
+			(url: string) => url.endsWith("/manifest.json"),
+			() => manifest,
+		);
+		const fixture = makeThemePlugin([{ repo: "owner/theme", lastUpdate: checksumForString(css) }]);
+
+		await themesCheckAndUpdates(fixture.plugin, false);
+
+		assert.equal(fixture.settings.themesList[0].themeName, undefined);
+		assert.equal(fixture.saveSettingsCalls(), 0);
+		assert.equal(fixture.logs.at(-1)?.text, "Checking for theme updates COMPLETED");
+	}
+});
+
+test("themeSave records the theme name and has Obsidian read the new files before it returns", async () => {
+	const theme = { repo: "owner/theme", name: "Theme", css: "body{color:red}" };
+	registerThemeRequests([theme]);
+	const fixture = makeThemePlugin([]);
+	const originalWindow = globalThis.window;
+	globalThis.window = { setTimeout: () => 0 } as unknown as typeof globalThis.window;
+	try {
+		assert.equal(await themeSave(fixture.plugin, theme.repo, true), true);
+	} finally {
+		globalThis.window = originalWindow;
+	}
+
+	assert.deepEqual(fixture.settings.themesList, [{ repo: theme.repo, lastUpdate: checksumForString(theme.css), themeName: theme.name }]);
+	assert.deepEqual(fixture.filesAtReadThemes, [[".obsidian/themes/Theme/theme.css", ".obsidian/themes/Theme/manifest.json"]]);
 });

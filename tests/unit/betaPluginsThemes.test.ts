@@ -145,7 +145,7 @@ function makeThemePlugin(): {
 		settings,
 		app: {
 			vault: { configDir: ".obsidian", adapter },
-			customCss: { setTheme: () => {} },
+			customCss: { setTheme: () => {}, readThemes: async () => {} },
 		},
 		log: async () => {},
 		saveSettings: async () => {},

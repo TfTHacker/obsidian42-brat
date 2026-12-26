@@ -15,6 +15,7 @@ export interface ThemeInforamtion {
 	// checksum of theme file (either theme.css or theme-beta.css)
 	lastUpdate: string;
 	minimumReleaseAgeDays?: number; // not set: follow the minimumReleaseAgeDays setting
+	themeName?: string; // name in the manifest of the installed theme, used to look up its installed version
 }
 
 /**
@@ -172,13 +173,15 @@ export function existBetaPluginInList(plugin: BratPlugin, repositoryPath: string
  * @param plugin - the plugin object
  * @param repositoryPath - path to the GitHub repository
  * @param themeCss - raw text of the theme. It is checksummed and this is used for tracking if changes occurred to the theme
+ * @param themeName - optional: name in the manifest of the installed theme
  *
  */
-export function addBetaThemeToList(plugin: BratPlugin, repositoryPath: string, themeCss: string): void {
+export function addBetaThemeToList(plugin: BratPlugin, repositoryPath: string, themeCss: string, themeName?: string): void {
 	const newTheme: ThemeInforamtion = {
 		repo: repositoryPath,
 		lastUpdate: checksumForString(themeCss),
 	};
+	if (themeName) newTheme.themeName = themeName;
 	plugin.settings.themesList.unshift(newTheme);
 	void plugin.saveSettings();
 }
@@ -273,12 +276,16 @@ export function updatePluginTokenName(plugin: BratPlugin, repositoryPath: string
  * @param plugin - the plugin object
  * @param repositoryPath - path to the GitHub repository
  * @param checksum - checksum of file. In past we used the date of file update, but this proved to not be consisent with the GitHub cache.
+ * @param themeName - optional: name in the manifest of the installed theme
  *
  */
-export function updateBetaThemeLastUpdateChecksum(plugin: BratPlugin, repositoryPath: string, checksum: string): void {
+export function updateBetaThemeLastUpdateChecksum(plugin: BratPlugin, repositoryPath: string, checksum: string, themeName?: string): void {
 	const themes = plugin.settings.themesList.filter((t) => t.repo === repositoryPath);
 	if (themes.length > 0) {
-		for (const theme of themes) theme.lastUpdate = checksum;
+		for (const theme of themes) {
+			theme.lastUpdate = checksum;
+			if (themeName) theme.themeName = themeName;
+		}
 		void plugin.saveSettings();
 	}
 }
