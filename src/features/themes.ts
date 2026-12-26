@@ -3,7 +3,7 @@ import { Notice, normalizePath } from "obsidian";
 import { confirm } from "src/ui/ConfirmModal";
 import { getTranslations } from "../i18n";
 import type BratPlugin from "../main";
-import { addBetaThemeToList, updateBetaThemeLastUpdateChecksum } from "../settings";
+import { addBetaThemeToList, type ThemeInforamtion, updateBetaThemeLastUpdateChecksum } from "../settings";
 import { isConnectedToInternet } from "../utils/internetconnection";
 import { toastMessage } from "../utils/notifications";
 import { isSafeVaultFolderName } from "../utils/utils";
@@ -39,6 +39,19 @@ const grabPreferredThemeCssFile = async (
 const isThemeFileOldEnough = async (repository: string, fileName: ThemeCssFile, minimumAge: number): Promise<boolean> => {
 	const cutoff = getReleaseAgeCutoff(minimumAge);
 	return !cutoff || isOldEnough(new Date(await grabLastCommitDateForFile(repository, fileName)), cutoff);
+};
+
+/** Records the name of a theme tracked before BRAT stored names. The next check retries when the manifest cannot be read */
+const recordMissingThemeName = async (plugin: BratPlugin, theme: ThemeInforamtion): Promise<void> => {
+	if (theme.themeName) return;
+	const themeManifest = await grabCommmunityThemeManifestFile(theme.repo, plugin.settings.debuggingMode);
+	if (!themeManifest) return;
+	try {
+		const { name } = JSON.parse(themeManifest) as Partial<ThemeManifest>;
+		if (name) updateBetaThemeLastUpdateChecksum(plugin, theme.repo, theme.lastUpdate, name);
+	} catch (error) {
+		console.error("BRAT - invalid theme manifest.json", theme.repo, error);
+	}
 };
 
 /**
@@ -108,12 +121,16 @@ export const themeSave = async (plugin: BratPlugin, cssGithubRepository: string,
 	await adapter.write(normalizePath(`${themeTargetFolderPath}/theme.css`), themeCss);
 	await adapter.write(normalizePath(`${themeTargetFolderPath}/manifest.json`), themeManifest);
 
-	updateBetaThemeLastUpdateChecksum(plugin, cssGithubRepository, checksumForString(themeCss));
+	// Obsidian notices the new files only seconds later. Until then the settings would show the old version.
+	// The typings declare void, but readThemes returns a promise
+	await (plugin.app.customCss.readThemes() as unknown as Promise<void>);
+
+	updateBetaThemeLastUpdateChecksum(plugin, cssGithubRepository, checksumForString(themeCss), manifestInfo.name);
 
 	let msg = "";
 
 	if (newInstall) {
-		addBetaThemeToList(plugin, cssGithubRepository, themeCss);
+		addBetaThemeToList(plugin, cssGithubRepository, themeCss, manifestInfo.name);
 		msg = text.installed(manifestInfo.name, cssGithubRepository);
 		window.setTimeout(() => {
 			plugin.app.customCss.setTheme(manifestInfo.name);
@@ -163,9 +180,13 @@ export const themesCheckAndUpdates = async (
 			const themeFile = await grabPreferredThemeCssFile(plugin, t.repo);
 			const lastUpdateOnline = themeFile ? checksumForString(themeFile.css) : "0";
 			console.debug("BRAT: lastUpdateOnline", lastUpdateOnline);
-			if (lastUpdateOnline === t.lastUpdate) continue;
+			if (lastUpdateOnline === t.lastUpdate) {
+				await recordMissingThemeName(plugin, t);
+				continue;
+			}
 			if (themeFile && !(await isThemeFileOldEnough(t.repo, themeFile.fileName, getMinimumReleaseAge(plugin, t.minimumReleaseAgeDays)))) {
 				waitingThemes.push(t.repo);
+				await recordMissingThemeName(plugin, t);
 				continue;
 			}
 			await themeSave(plugin, t.repo, false);

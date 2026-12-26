@@ -23,11 +23,11 @@ import { toastMessage } from "../utils/notifications";
 import { createGitHubResourceLink, createLink } from "../utils/utils";
 import AddNewSnippet from "./AddNewSnippet";
 import AddNewTheme from "./AddNewTheme";
-import { type InstalledVersion, installedPluginVersion } from "./installedVersion";
+import { type InstalledVersion, installedPluginVersion, installedThemeVersion } from "./installedVersion";
 import PauseUpdatesModal from "./PauseUpdatesModal";
 import { addReleaseAgeInput } from "./releaseAgeInput";
 import ThemeReleaseAgeModal from "./ThemeReleaseAgeModal";
-import { type DescriptionLine, describeTrackedPlugin } from "./trackedPluginDescription";
+import { type DescriptionLine, describeInstalledVersion, describeTrackedPlugin } from "./trackedPluginDescription";
 
 type BratSettingsKey = Extract<keyof BratPluginSettings, string>;
 
@@ -506,9 +506,7 @@ export class BratSettingsTab extends PluginSettingTab {
 
 		for (const bp of this.plugin.settings.themesList) {
 			betaThemeGroup.addSetting((themeSettingContainer) => {
-				themeSettingContainer
-					.setName(createGitHubResourceLink(bp.repo))
-					.setDesc((this.createReleaseAgeText(bp.minimumReleaseAgeDays) + this.createPausedText("theme", bp.repo)).trim());
+				themeSettingContainer.setName(createGitHubResourceLink(bp.repo)).setDesc(this.createTrackedThemeDescriptionText(bp));
 
 				const containerElement = themeSettingContainer.settingEl;
 				containerElement.addClass("brat-theme-item");
@@ -713,7 +711,7 @@ export class BratSettingsTab extends PluginSettingTab {
 				),
 				...this.plugin.settings.themesList.map((theme) => ({
 					name: theme.repo,
-					desc: (this.createReleaseAgeText(theme.minimumReleaseAgeDays) + this.createPausedText("theme", theme.repo)).trim(),
+					desc: this.createTrackedThemeDescriptionText(theme),
 					render: (setting: Setting) => {
 						this.renderTrackedThemeSetting(setting, theme);
 					},
@@ -950,11 +948,14 @@ export class BratSettingsTab extends PluginSettingTab {
 		});
 	}
 
+	private createTrackedThemeDescriptionText(theme: ThemeInforamtion): string {
+		const installed = installedThemeVersion(this.plugin.app.customCss?.themes ?? {}, theme.themeName);
+		return `${describeInstalledVersion(installed)}${this.createReleaseAgeText(theme.minimumReleaseAgeDays)}${this.createPausedText("theme", theme.repo)}`;
+	}
+
 	private renderTrackedThemeSetting(setting: Setting, theme: ThemeInforamtion): void {
 		const text = getTranslations().settings.betaThemeList;
-		setting
-			.setName(createGitHubResourceLink(theme.repo))
-			.setDesc((this.createReleaseAgeText(theme.minimumReleaseAgeDays) + this.createPausedText("theme", theme.repo)).trim());
+		setting.setName(createGitHubResourceLink(theme.repo)).setDesc(this.createTrackedThemeDescriptionText(theme));
 		setting.settingEl.addClass("brat-theme-item");
 		setting.addExtraButton((btn: ExtraButtonComponent) => {
 			btn
