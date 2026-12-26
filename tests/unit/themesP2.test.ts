@@ -235,41 +235,43 @@ test("themesCheckAndUpdates suppresses Notices when showInfo is false", async ()
 	);
 });
 
-test("themesCheckAndUpdates records the name of an unchanged theme tracked before names were stored, once", async () => {
-	const theme = { repo: "owner/theme", name: "Theme", css: "body{color:red}" };
+test("a remote rename cannot identify an unchanged or age-blocked legacy install", async () => {
+	const theme = { repo: "owner/theme", name: "New", css: "body{color:red}" };
 	const requests = registerThemeRequests([theme]);
-	const fixture = makeThemePlugin([{ repo: theme.repo, lastUpdate: checksumForString(theme.css) }]);
-
-	await themesCheckAndUpdates(fixture.plugin, false);
-	await themesCheckAndUpdates(fixture.plugin, false);
-
-	assert.equal(fixture.settings.themesList[0].themeName, theme.name);
-	assert.equal(fixture.files.size, 0, "recording the name must not reinstall the theme");
-	assert.equal(requests.filter((url) => url.endsWith("/manifest.json")).length, 1);
-	assert.equal(fixture.saveSettingsCalls(), 1);
-});
-
-test("themesCheckAndUpdates leaves the name unset when the manifest cannot be read", async () => {
-	const css = "body{color:red}";
-	for (const manifest of [__makeResponse(404, ""), __makeResponse(200, "not json"), __makeResponse(200, "{}")]) {
-		__resetRequestUrl();
-		registerOnline([]);
-		__registerRequestUrlHandler(
-			(url: string) => url.endsWith("/theme.css"),
-			() => __makeResponse(200, css),
-		);
-		__registerRequestUrlHandler(
-			(url: string) => url.endsWith("/manifest.json"),
-			() => manifest,
-		);
-		const fixture = makeThemePlugin([{ repo: "owner/theme", lastUpdate: checksumForString(css) }]);
+	__registerRequestUrlHandler(
+		(url: string) => url.includes("/repos/owner/theme/commits"),
+		() => __makeResponse(200, [{ commit: { committer: { date: new Date().toISOString() } } }]),
+	);
+	for (const css of [theme.css, "old"]) {
+		const lastUpdate = checksumForString(css);
+		const fixture = makeThemePlugin([{ repo: theme.repo, lastUpdate, minimumReleaseAgeDays: 7 }]);
+		fixture.files.set(".obsidian/themes/Old/theme.css", css);
 
 		await themesCheckAndUpdates(fixture.plugin, false);
 
 		assert.equal(fixture.settings.themesList[0].themeName, undefined);
+		assert.equal(fixture.settings.themesList[0].lastUpdate, lastUpdate);
+		assert.equal(fixture.files.size, 1);
 		assert.equal(fixture.saveSettingsCalls(), 0);
-		assert.equal(fixture.logs.at(-1)?.text, "Checking for theme updates COMPLETED");
+		if (css === "old") assert.match(fixture.logs.at(-1)?.text ?? "", /not old enough/);
 	}
+	assert.equal(
+		requests.some((url) => url.endsWith("/manifest.json")),
+		false,
+	);
+});
+
+test("a failed theme refresh still tracks the files just installed", async () => {
+	const theme = { repo: "owner/theme", name: "New", css: "body{color:red}" };
+	registerThemeRequests([theme]);
+	const fixture = makeThemePlugin([{ repo: theme.repo, lastUpdate: "old" }]);
+	fixture.plugin.app.customCss.readThemes = async () => {
+		throw new Error("refresh failed");
+	};
+
+	assert.equal(await themeSave(fixture.plugin, theme.repo, false), true);
+	assert.equal(fixture.settings.themesList[0].themeName, theme.name);
+	assert.equal(fixture.settings.themesList[0].lastUpdate, checksumForString(theme.css));
 });
 
 test("themeSave records the theme name and has Obsidian read the new files before it returns", async () => {
