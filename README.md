@@ -1,6 +1,6 @@
 ![brat](media/brat.svg)
 
-# BRAT - Beta Reviewers Auto-update Tester
+# BRAT - Beta Reviewers Auto-update Tool
 
 This is a very special plugin designed to make life much easier for developers and beta-testers of plugins and themes.
 
