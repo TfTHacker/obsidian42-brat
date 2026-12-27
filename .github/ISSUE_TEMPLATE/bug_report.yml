@@ -1,0 +1,72 @@
+name: Bug report
+description: Report something that is broken or behaves incorrectly.
+labels: ["bug"]
+type: Bug
+body:
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Describe the problem in your own words.
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect instead?
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1.
+        2.
+        3.
+    validations:
+      required: true
+
+  - type: input
+    id: affected
+    attributes:
+      label: Affected plugin or theme
+      description: Name or repository URL, as shown in the BRAT list.
+      placeholder: https://github.com/owner/repo
+    validations:
+      required: false
+
+  - type: input
+    id: obsidian-version
+    attributes:
+      label: Obsidian version
+      placeholder: "1.13.0"
+    validations:
+      required: true
+
+  - type: input
+    id: brat-version
+    attributes:
+      label: BRAT version
+      description: Shown in Settings → Community plugins, or in the BRAT settings tab.
+      placeholder: "2.3.0-beta.2"
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: BRAT log
+      description: Turn on debugging mode in BRAT settings, reproduce the problem, then paste the log here.
+      render: text
+    validations:
+      required: false
+
+  - type: upload
+    id: screenshots
+    attributes:
+      label: Screenshots
+    validations:
+      required: false

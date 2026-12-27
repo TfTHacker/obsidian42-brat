@@ -1,6 +1,7 @@
 {
   "compilerOptions": {
     "ignoreDeprecations": "6.0",
+    "types": ["node"],
     "strict": true,
     "baseUrl": ".",
     "inlineSourceMap": true,
@@ -15,5 +16,5 @@
     "strictNullChecks": true,
     "lib": ["es2022", "DOM", "ES5", "ES6", "ES7"]
   },
-  "include": ["**/*.ts", "src/types.d.ts"]
+  "include": ["src/**/*.ts"]
 }

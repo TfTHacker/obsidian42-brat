@@ -1,0 +1,39 @@
+{
+  "harnessVersion": "1.7.0",
+  "plugin": {
+    "id": "obsidian42-brat",
+    "name": "BRAT"
+  },
+  "build": {
+    "script": "build:beta",
+    "artifactDir": "build"
+  },
+  "unit": {
+    "dir": "tests/unit",
+    "runner": "scripts/run-unit-tests.mjs",
+    "mock": "tests/mocks/obsidian.ts",
+    "runnerKind": "node:test"
+  },
+  "e2e": {
+    "script": "tests/e2e/run-obsidian-cli.mjs",
+    "vaultMode": "persistent",
+    "seed": "tests/e2e/vault-seed",
+    "resetVault": "never",
+    "allowConsoleErrors": [],
+    "allowConsoleWarnings": []
+  },
+  "ci": {
+    "workflow": ".github/workflows/pr-tests.yml",
+    "sourcePrefixes": [
+      "src/"
+    ],
+    "testPrefixes": [
+      "tests/"
+    ],
+    "waiverLabels": [
+      "skip-test-check",
+      "no-tests-needed"
+    ],
+    "baseBranch": "main"
+  }
+}

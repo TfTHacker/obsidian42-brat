@@ -1,11 +1,15 @@
-import type {} from "@obsidian-typings/obsidian-public-1.11.4";
+import type {} from "@obsidian-typings/obsidian-public-1.13.4";
 import type { SettingTab } from "obsidian";
+import { requireApiVersion } from "obsidian";
 import type { GraduatedPlugin } from "../features/BetaPlugins";
 import type { CommunityPlugin, CommunityTheme } from "../features/githubUtils";
 import { grabCommmunityPluginList, grabCommmunityThemesList } from "../features/githubUtils";
+import { snippetsCheckAndUpdate } from "../features/snippets";
 import { themesCheckAndUpdates } from "../features/themes";
+import { isAllowedByPause } from "../features/updatePause";
 import type BratPlugin from "../main";
 import { toastMessage } from "../utils/notifications";
+import AddNewSnippet from "./AddNewSnippet";
 import AddNewTheme from "./AddNewTheme";
 import type { SuggesterItem } from "./GenericFuzzySuggester";
 import { GenericFuzzySuggester } from "./GenericFuzzySuggester";
@@ -19,7 +23,7 @@ export default class PluginCommands {
 			name: "Plugins: Add a beta plugin for testing (with or without version)",
 			showInRibbon: true,
 			callback: () => {
-				this.plugin.betaPlugins.displayAddNewPluginModal(false, true);
+				this.plugin.betaPlugins.displayAddNewPluginModal(false, true, "", "", "", () => this.plugin.settingsTab.update());
 			},
 		},
 		{
@@ -60,6 +64,7 @@ export default class PluginCommands {
 						const frozen = frozenVersions.get(repo);
 						return !frozen?.version || frozen.version === "latest";
 					})
+					.filter((repo) => isAllowedByPause(this.plugin, "plugin", repo, "manual"))
 					.map((repo) => {
 						return {
 							display: repo,
@@ -83,9 +88,14 @@ export default class PluginCommands {
 			name: "Plugins: Choose a single plugin to reinstall",
 			showInRibbon: true,
 			callback: () => {
-				const pluginSubListFrozenVersionNames = new Set(this.plugin.settings.pluginSubListFrozenVersion.map((f) => f.repo));
+				// Only exclude plugins pinned to a specific frozen version. Plugins tracking
+				// "latest" are also stored in pluginSubListFrozenVersion, so excluding the whole
+				// list (as before) left this reinstall picker empty for every plugin.
+				const frozenVersionRepos = new Set(
+					this.plugin.settings.pluginSubListFrozenVersion.filter((f) => f.version && f.version !== "latest").map((f) => f.repo),
+				);
 				const pluginList: SuggesterItem[] = Object.values(this.plugin.settings.pluginList)
-					.filter((f) => !pluginSubListFrozenVersionNames.has(f))
+					.filter((f) => !frozenVersionRepos.has(f) && isAllowedByPause(this.plugin, "plugin", f, "manual"))
 					.map((m) => {
 						return { display: m, info: m };
 					});
@@ -275,7 +285,7 @@ export default class PluginCommands {
 			name: "Themes: Grab a beta theme for testing from a Github repository",
 			showInRibbon: true,
 			callback: () => {
-				new AddNewTheme(this.plugin).open();
+				new AddNewTheme(this.plugin, false, () => this.plugin.settingsTab.update()).open();
 			},
 		},
 		{
@@ -285,6 +295,27 @@ export default class PluginCommands {
 			showInRibbon: true,
 			callback: async () => {
 				await themesCheckAndUpdates(this.plugin, true);
+			},
+		},
+		{
+			id: "addSnippet",
+			icon: "BratIcon",
+			name: "Snippets: Add a CSS snippet from a GitHub repository",
+			showInRibbon: true,
+			callback: () => {
+				new AddNewSnippet(this.plugin, false, () => {
+					// Obsidian 1.13 and later keep the list until it is updated
+					if (requireApiVersion("1.13.0")) this.plugin.settingsTab.update();
+				}).open();
+			},
+		},
+		{
+			id: "updateSnippets",
+			icon: "BratIcon",
+			name: "Snippets: Update CSS snippets",
+			showInRibbon: true,
+			callback: async () => {
+				await snippetsCheckAndUpdate(this.plugin, true);
 			},
 		},
 		{
@@ -323,7 +354,12 @@ export default class PluginCommands {
 					toastMessage(this.plugin, "No graduated plugins found. All BRAT plugins are still in beta.", 5);
 					return;
 				}
-				const pluginList: SuggesterItem[] = graduated.map((p: GraduatedPlugin) => ({
+				const updatable = graduated.filter((p: GraduatedPlugin) => isAllowedByPause(this.plugin, "plugin", p.repo, "manual"));
+				if (updatable.length === 0) {
+					toastMessage(this.plugin, "Updates are paused for all graduated plugins.", 5);
+					return;
+				}
+				const pluginList: SuggesterItem[] = updatable.map((p: GraduatedPlugin) => ({
 					display: `${p.repo} (installed: ${p.installedVersion} → stable: ${p.stableVersion})`,
 					info: p.repo,
 				}));
@@ -335,15 +371,12 @@ export default class PluginCommands {
 						const match = graduated.find((g) => g.repo === repo);
 						if (!match) return;
 						// Install stable release (non-beta manifest, specific version)
-						const success = await this.plugin.betaPlugins.addPlugin(
-							repo,
-							false,
-							false,
-							false,
-							match.stableVersion,
-							true, // force reinstall
-							true, // enable after install
-						);
+						const success = await this.plugin.betaPlugins.addPlugin({
+							repositoryPath: repo,
+							specifyVersion: match.stableVersion,
+							forceReinstall: true,
+							enableAfterInstall: true,
+						});
 						if (success) {
 							this.plugin.betaPlugins.deletePlugin(repo);
 							this.plugin.settingsTab.update();

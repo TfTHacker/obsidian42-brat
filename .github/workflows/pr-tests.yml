@@ -1,0 +1,47 @@
+name: PR Tests
+
+on:
+  pull_request:
+    branches: [main, beta]
+
+permissions:
+  contents: read
+
+jobs:
+  unit-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+        env:
+          HUSKY: 0
+
+      - name: Ensure the harness is installed
+        # .odh/ holds the harness CLI. A fresh clone, a branch switch, or a repo
+        # that ignores the directory leaves the scripts without the tool they
+        # call, so fetch it before the gate needs it.
+        run: |
+          if [ ! -f .odh/harness.mjs ]; then
+            curl -fsSL https://raw.githubusercontent.com/johannrichard/obsidian-dev-harness/main/install.sh | bash -s -- init --apply
+          fi
+
+      - name: Run unit tests
+        run: npm run test:unit
+
+      - name: Check code changes include tests
+        env:
+          PR_LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+        run: |
+          git fetch origin "${{ github.base_ref }}"
+          node scripts/check-pr-tests.mjs "origin/${{ github.base_ref }}"

@@ -1,0 +1,76 @@
+name: Issue type
+
+on:
+  issues:
+    types: [opened, labeled]
+
+permissions:
+  issues: write
+
+jobs:
+  apply-label-type:
+    runs-on: ubuntu-latest
+    steps:
+      # The template's `type:` key is only applied when the repository owner
+      # opens the issue. Everyone else gets the label, so copy the label's
+      # implied type onto the issue. An existing type is never overwritten.
+      - name: Set the issue type implied by the label
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+        run: |
+          set -euo pipefail
+          data=$(gh api graphql \
+            -f query='
+              query($owner: String!, $name: String!, $number: Int!) {
+                repository(owner: $owner, name: $name) {
+                  issue(number: $number) {
+                    id
+                    issueType { name }
+                    labels(first: 20) { nodes { name } }
+                  }
+                  issueTypes(first: 25) { nodes { id name } }
+                }
+              }' \
+            -F owner="${GITHUB_REPOSITORY%/*}" \
+            -F name="${GITHUB_REPOSITORY#*/}" \
+            -F number="$ISSUE_NUMBER")
+
+          current=$(jq -r '.data.repository.issue.issueType.name // ""' <<<"$data")
+          if [ -n "$current" ]; then
+            echo "Issue #$ISSUE_NUMBER already has type $current; leaving it alone."
+            exit 0
+          fi
+
+          type_name=""
+          while IFS= read -r label; do
+            lower=$(printf '%s' "$label" | tr '[:upper:]' '[:lower:]')
+            case "$lower" in
+              bug) type_name="Bug"; break ;;
+              enhancement) type_name="Feature"; break ;;
+              documentation) type_name="Task"; break ;;
+            esac
+          done < <(jq -r '.data.repository.issue.labels.nodes[].name' <<<"$data")
+
+          if [ -z "$type_name" ]; then
+            echo "No label on issue #$ISSUE_NUMBER maps to an issue type."
+            exit 0
+          fi
+
+          type_id=$(jq -r --arg name "$type_name" \
+            '.data.repository.issueTypes.nodes[] | select(.name == $name) | .id' <<<"$data")
+          if [ -z "$type_id" ]; then
+            echo "::warning::Issue type $type_name does not exist in this repository."
+            exit 0
+          fi
+
+          issue_id=$(jq -r '.data.repository.issue.id' <<<"$data")
+          gh api graphql \
+            -f query='mutation($issue: ID!, $type: ID!) {
+              updateIssueIssueType(input: { issueId: $issue, issueTypeId: $type }) {
+                issue { number issueType { name } }
+              }
+            }' \
+            -f issue="$issue_id" \
+            -f type="$type_id" \
+            --jq '"Set type " + .data.updateIssueIssueType.issue.issueType.name + " on #" + (.data.updateIssueIssueType.issue.number | tostring)'
