@@ -1,9 +1,13 @@
-# @odh:template .github/workflows/pr-tests.yml v2
+# @odh:template .github/workflows/pr-tests.yml v3
 name: PR Tests
 
 on:
   pull_request:
     branches: [main, master, beta]
+    # A waiver is a label, and adding or removing one does not push a commit.
+    # Without these two activity types the gate keeps the verdict from the last
+    # push: red after a waiver, green after the waiver is withdrawn.
+    types: [opened, synchronize, reopened, labeled, unlabeled]
 
 permissions:
   contents: read

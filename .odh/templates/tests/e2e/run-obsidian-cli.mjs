@@ -1,4 +1,4 @@
-// @odh:template tests/e2e/run-obsidian-cli.mjs v3
+// @odh:template tests/e2e/run-obsidian-cli.mjs v6
 /**
  * E2E checks for the plugin against a LIVE Obsidian instance, driven through the
  * Obsidian CLI (`obsidian`). This is layer 2 of the harness: only behaviour that
@@ -9,7 +9,8 @@
  *   1. Only the vault named in `.obsidian-dev-harness.json` (`e2e.vault`) is ever
  *      touched. The script aborts if the resolved vault basename differs.
  *   1. This harness never touches an existing vault. It creates a marked test
- *      vault under the harness root, runs there, and deletes it afterwards.
+ *      vault under the harness root and runs there. The default persistent mode
+ *      keeps that vault between runs; `ephemeral` deletes it afterwards.
  *   2. The CLI exits 0 even on failure, so every command's output is inspected:
  *      a line matching /^\s*Error:/ is a failure.
  *   3. This never runs in CI. It needs desktop Obsidian.
@@ -131,7 +132,7 @@ function parseConsole(output) {
 		.split("\n")
 		.map((line) => line.trim())
 		.filter(Boolean)
-		.filter((line) => !/Received CLI command|^Cleared \d+ console messages/.test(line))
+		.filter((line) => !/Received CLI command|^Cleared \d+ console messages|^No console messages captured\.$/.test(line))
 		.map((line) => {
 			const match = line.match(/\[(ERROR|WARN|INFO|DEBUG|LOG)\]\s*(.*)$/i);
 			return match
@@ -464,6 +465,7 @@ async function main() {
 		);
 	}
 	let builtArtifactDir = null;
+	let createdVault = false;
 	{
 		vaultName = config.e2e.ephemeralName || `odh-e2e-${PLUGIN_ID}`;
 		builtArtifactDir = await buildPlugin();
@@ -475,7 +477,9 @@ async function main() {
 			}
 			if (config.e2e.seed) args.push("--seed", config.e2e.seed);
 			if (vaultMode === "persistent") await confirmVaultExists(vaultName, builtArtifactDir);
-			const created = JSON.parse(await odhVault(args));
+			const createOutput = await odhVault(args);
+			createdVault = true;
+			const created = JSON.parse(createOutput);
 			await odhVault(["open", "--name", vaultName, "--timeout", "90"]);
 			const managedRoot = await resolveVault();
 			vaultPluginDir = path.join(managedRoot, ".obsidian", "plugins", PLUGIN_ID);
@@ -485,11 +489,25 @@ async function main() {
 			}
 			console.log(`dir:    ${vaultPluginDir}`);
 		} catch (error) {
-			// A half-created vault must not be left registered: clean up before
-			// the error escapes, since the outer finally only knows about destroy.
-			await odhVault(["destroy", "--name", vaultName, "--restore-previous", "--force"]).catch(() =>
-				odhVault(["reset", "--name", vaultName, "--all"]).catch(() => {}),
-			);
+			// A failed setup must never delete a vault this run did not create.
+			// A persistent vault is the developer's bench: keep it and say how
+			// to remove it. An ephemeral vault is removed only when this run
+			// actually created it.
+			if (vaultMode === "persistent") {
+				if (String(error?.message ?? "").includes("odh-vault open failed")) {
+					await odhVault(["open", "--name", vaultName, "--timeout", "90"]).catch(() => {});
+				}
+				if (createdVault) {
+					console.log(`persistent vault "${vaultName}" was kept; remove it with --destroy-vault`);
+				}
+			} else if (vaultMode === "ephemeral") {
+				// A half-created vault is ours to remove, but only if it carries
+				// the marker: destroy without --force refuses anything else, so a
+				// directory this run never created survives even here.
+				await odhVault(["destroy", "--name", vaultName, "--restore-previous", ...(createdVault ? ["--force"] : [])]).catch(() =>
+					odhVault(["reset", "--name", vaultName, "--all"]).catch(() => {}),
+				);
+			}
 			throw error;
 		}
 	}
@@ -617,31 +635,44 @@ async function main() {
 			});
 		}
 	} finally {
-		vaultCli("plugin:reload", `id=${PLUGIN_ID}`);
-		vaultCli("dev:errors", "clear");
-		vaultCli("dev:console", "clear");
-		// Leave the app as the developer had it, even when a check threw.
-		if (capture.ok) vaultCli("dev:debug", "off");
+		const cleanup = async (label, step) => {
+			try {
+				await step();
+			} catch (error) {
+				console.error(`cleanup failed (${label}): ${error instanceof HarnessError ? error.message : error?.stack ?? error}`);
+			}
+		};
+		await cleanup("plugin reload", () => vaultCli("plugin:reload", `id=${PLUGIN_ID}`));
+		await cleanup("dev:errors clear", () => vaultCli("dev:errors", "clear"));
+		await cleanup("dev:console clear", () => vaultCli("dev:console", "clear"));
+		await cleanup("dev:debug off", () => {
+			// Leave the app as the developer had it, even when a check threw.
+			if (capture.ok) vaultCli("dev:debug", "off");
+		});
 
 		if (vaultMode === "ephemeral") {
 			// Deregister, delete the throwaway vault, and put the user back in the
 			// vault they were working in before the run (never writing into it).
-			console.log("\ndestroying ephemeral vault…");
-			try {
-				await odhVault(["destroy", "--name", vaultName, "--restore-previous"]);
-				console.log("ephemeral vault removed; previous vault reopened");
-			} catch (error) {
-				console.error(`could not remove ${vaultName}: ${error.message}`);
-				process.exitCode = 2;
-			}
+			await cleanup("destroy ephemeral vault", async () => {
+				console.log("\ndestroying ephemeral vault…");
+				try {
+					await odhVault(["destroy", "--name", vaultName, "--restore-previous", ...(createdVault ? ["--force"] : [])]);
+					console.log("ephemeral vault removed; previous vault reopened");
+				} catch (error) {
+					console.error(`could not remove ${vaultName}: ${error.message}`);
+					process.exitCode = 2;
+				}
+			});
 		} else if (vaultMode === "persistent" && process.argv.includes("--destroy-vault")) {
-			console.log("\ndestroying the persistent vault, as asked with --destroy-vault…");
-			try {
-				await odhVault(["destroy", "--name", vaultName, "--restore-previous"]);
-			} catch (error) {
-				console.error(`could not remove ${vaultName}: ${error.message}`);
-				process.exitCode = 2;
-			}
+			await cleanup("destroy persistent vault", async () => {
+				console.log("\ndestroying the persistent vault, as asked with --destroy-vault…");
+				try {
+					await odhVault(["destroy", "--name", vaultName, "--restore-previous"]);
+				} catch (error) {
+					console.error(`could not remove ${vaultName}: ${error.message}`);
+					process.exitCode = 2;
+				}
+			});
 		} else if (vaultMode === "persistent") {
 			// Keep the vault and everything the run produced: that accumulated
 			// content is the point of persistent mode.

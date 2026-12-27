@@ -15,10 +15,10 @@ let changedFiles;
 if (filesArg) {
 	changedFiles = filesArg.slice("--files=".length).split(",").map((file) => file.trim()).filter(Boolean);
 } else {
-	const output = execFileSync("git", ["diff", "--name-only", `${baseRef}...HEAD`], {
+	const output = execFileSync("git", ["diff", "--name-only", "-z", `${baseRef}...HEAD`], {
 		encoding: "utf8",
 	});
-	changedFiles = output.split(/\r?\n/).filter(Boolean);
+	changedFiles = output.split("\0").filter(Boolean);
 }
 
 const srcFiles = changedFiles.filter((file) => file.startsWith("src/"));

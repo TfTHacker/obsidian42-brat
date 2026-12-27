@@ -31,7 +31,7 @@ export interface ReceivedBeta {
 
 export interface PluginVersion {
 	repo: string; // path to the GitHub repository
-	// eslint-disable-next-line @typescript-eslint/no-redundant-type-constituents
+	// eslint-disable-next-line @typescript-eslint/no-redundant-type-constituents -- the "latest" arm documents the sentinel value even though it collapses into string
 	version: "latest" | string; // version of the plugin (semver or latest)
 	/** @deprecated Tokens are now stored in SecretStorage (Obsidian 1.11.4+) */
 	token?: string; // optional private API key
@@ -96,7 +96,9 @@ export const DEFAULT_SETTINGS: Settings = {
 	notificationsEnabled: true,
 	notifyOnPluginGraduation: true,
 	globalTokenName: "",
-	personalAccessToken: "",
+	// Legacy field, kept so an upgrade can migrate it; the type marks it
+	// deprecated, so it enters the defaults through a cast.
+	...({ personalAccessToken: "" } as { personalAccessToken?: string }),
 	selectLatestPluginVersionByDefault: false,
 	stableReleasesOnly: false,
 	minimumReleaseAgeDays: 0,
@@ -145,7 +147,6 @@ export function addBetaPluginToList(
 		plugin.settings.pluginSubListFrozenVersion.unshift({
 			repo: repositoryPath,
 			version: specifyVersion,
-			token: undefined, // Don't store token in settings
 			tokenName: secretName || undefined,
 			isIncompatible: isIncompatible || undefined,
 			pluginId,

@@ -3,6 +3,9 @@ name: PR Tests
 on:
   pull_request:
     branches: [main, beta]
+    # A waiver is a label; adding or removing one pushes no commit, so without
+    # these types the gate keeps the verdict from the last push.
+    types: [opened, synchronize, reopened, labeled, unlabeled]
 
 permissions:
   contents: read

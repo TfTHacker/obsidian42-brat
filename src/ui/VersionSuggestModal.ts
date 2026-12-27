@@ -31,7 +31,7 @@ export class VersionSuggestModal extends SuggestModal<ReleaseVersion> {
 
 	renderSuggestion(version: ReleaseVersion, el: HTMLElement) {
 		const text = getTranslations().versionSuggestModal;
-		el.createEl("div", {
+		el.createDiv({
 			text: `${text.versionLabel(version.version)} ${version.prerelease ? text.prereleaseSuffix : ""}`,
 		});
 	}

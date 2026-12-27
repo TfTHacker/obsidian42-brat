@@ -16,6 +16,19 @@ const dom = new JSDOM("<!doctype html><html><body></body></html>");
 (globalThis as { DocumentFragment: typeof DocumentFragment }).DocumentFragment =
 	dom.window.DocumentFragment;
 
+// Obsidian installs createEl/activeDocument as globals; provide the same here so
+// code that uses them (as the recommended lint rules require) runs headless.
+(globalThis as { activeDocument?: Document }).activeDocument = dom.window.document as unknown as Document;
+(globalThis as { createEl?: (tag: string) => HTMLElement }).createEl = (tag: string) =>
+	dom.window.document.createElement(tag) as unknown as HTMLElement;
+(globalThis as { createFragment?: (build?: (fragment: DocumentFragment) => void) => DocumentFragment }).createFragment = (
+	build?: (fragment: DocumentFragment) => void,
+) => {
+	const fragment = dom.window.document.createDocumentFragment() as unknown as DocumentFragment;
+	build?.(fragment);
+	return fragment;
+};
+
 test("isSafeVaultFolderName accepts plain folder names", () => {
 	assert.equal(isSafeVaultFolderName("dataview"), true);
 	assert.equal(isSafeVaultFolderName("my-plugin 1.0_x"), true);

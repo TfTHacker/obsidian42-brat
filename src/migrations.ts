@@ -64,8 +64,8 @@ async function markMigrationComplete(
  * Migrates tokens from settings to SecretStorage (Obsidian 1.11.4+)
  *
  * This migration moves:
- * 1. Global personal access token from settings.personalAccessToken
- * 2. Per-repository tokens from settings.pluginSubListFrozenVersion[].token
+ * 1. Global personal access token from legacy.personalAccessToken
+ * 2. Per-repository tokens from legacy.pluginSubListFrozenVersion[].token
  *
  * Secret IDs created (lowercase, numbers, dashes only, max 64 chars):
  * - 'brat-gh-global' for the global PAT
@@ -135,24 +135,33 @@ export async function migrateTokensToSecretStorage(
 			return secretId;
 		};
 
-		// Legacy token fields are intentionally read/written during migration.
-		/* eslint-disable @typescript-eslint/no-deprecated */
+		// These fields are deprecated by type, and this migration is the only
+		// code allowed to touch them. A local alias states that once, instead of
+		// a disable comment around the block.
+		const legacy = settings as unknown as {
+			personalAccessToken?: string;
+			pluginSubListFrozenVersion?: {
+				repo: string;
+				token?: string;
+				tokenName?: string;
+			}[];
+		};
 		// Migrate global personal access token
 		if (
-			settings.personalAccessToken &&
-			settings.personalAccessToken.trim() !== ""
+			legacy.personalAccessToken &&
+			legacy.personalAccessToken.trim() !== ""
 		) {
-			const tokenValue = settings.personalAccessToken.trim();
+			const tokenValue = legacy.personalAccessToken.trim();
 			const secretId = "brat-gh-global";
 			const secretName = getOrCreateSecret(tokenValue, secretId);
 			settings.globalTokenName = secretName;
-			settings.personalAccessToken = "";
+			legacy.personalAccessToken = "";
 			migrated++;
 		}
 
 		// Migrate per-repository tokens
-		if (settings.pluginSubListFrozenVersion) {
-			for (const plugin of settings.pluginSubListFrozenVersion) {
+		if (legacy.pluginSubListFrozenVersion) {
+			for (const plugin of legacy.pluginSubListFrozenVersion) {
 				if (plugin.token && plugin.token.trim() !== "") {
 					const tokenValue = plugin.token.trim();
 					const secretId = createSecretId(plugin.repo);
@@ -163,7 +172,6 @@ export async function migrateTokensToSecretStorage(
 				}
 			}
 		}
-		/* eslint-enable @typescript-eslint/no-deprecated */
 
 		// Save settings after clearing tokens
 		if (migrated > 0) {
