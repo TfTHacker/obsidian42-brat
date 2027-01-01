@@ -104,6 +104,23 @@ test("explicit tag path returns the single (possibly manifest-less) release unch
 	assert.ok(requested[0].endsWith("/releases/tags/1.4.0"));
 });
 
+test("grabReleaseFromRepository encodes version and repository path segments", async () => {
+	__resetRequestUrl();
+	const requested: string[] = [];
+	__registerRequestUrlHandler(
+		(u: string) => {
+			requested.push(u);
+			return true;
+		},
+		() => __makeResponse(404, "not found"),
+	);
+	await grabReleaseFromRepository("owner/repo", "../other?foo=bar#baz");
+	assert.equal(
+		requested[0],
+		"https://api.github.com/repos/owner/repo/releases/tags/..%2Fother%3Ffoo%3Dbar%23baz",
+	);
+});
+
 test("latest selection skips releases without a manifest.json asset", async () => {
 	__resetRequestUrl();
 	__registerRequestUrlHandler(

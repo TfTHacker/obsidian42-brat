@@ -610,10 +610,11 @@ export const grabReleaseFromRepository = async (
 	publishedBefore?: Date,
 ): Promise<Release | null> => {
 	try {
+		const encodedRepo = repositoryPath.split("/").map(encodeURIComponent).join("/");
 		const apiUrl =
 			version && version !== "latest"
-				? `https://api.github.com/repos/${repositoryPath}/releases/tags/${version}`
-				: `https://api.github.com/repos/${repositoryPath}/releases`;
+				? `https://api.github.com/repos/${encodedRepo}/releases/tags/${encodeURIComponent(version)}`
+				: `https://api.github.com/repos/${encodedRepo}/releases`;
 
 		const headers: Record<string, string> = {
 			Accept: "application/vnd.github.v3+json",
