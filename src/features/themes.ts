@@ -7,13 +7,7 @@ import { addBetaThemeToList, updateBetaThemeLastUpdateChecksum } from "../settin
 import { isConnectedToInternet } from "../utils/internetconnection";
 import { toastMessage } from "../utils/notifications";
 import { isSafeVaultFolderName } from "../utils/utils";
-import {
-	checksumForString,
-	grabChecksumOfThemeCssFile,
-	grabCommmunityThemeCssFile,
-	grabCommmunityThemeManifestFile,
-	grabLastCommitDateForFile,
-} from "./githubUtils";
+import { checksumForString, grabCommmunityThemeCssFile, grabCommmunityThemeManifestFile, grabLastCommitDateForFile } from "./githubUtils";
 import { getMinimumReleaseAge, getReleaseAgeCutoff, isOldEnough } from "./releaseAge";
 import { isAllowedByPause, removeUpdatePause } from "./updatePause";
 
@@ -108,12 +102,21 @@ export const themeSave = async (plugin: BratPlugin, cssGithubRepository: string,
 	await adapter.write(normalizePath(`${themeTargetFolderPath}/theme.css`), themeCss);
 	await adapter.write(normalizePath(`${themeTargetFolderPath}/manifest.json`), themeManifest);
 
-	updateBetaThemeLastUpdateChecksum(plugin, cssGithubRepository, checksumForString(themeCss));
+	// Obsidian notices the new files only seconds later. Until then the settings would show the old version.
+	// The typings declare void, but readThemes returns a promise
+	try {
+		await (plugin.app.customCss.readThemes() as unknown as Promise<void>);
+	} catch (error) {
+		// Both files are already installed. A failed refresh must not lose their tracking data.
+		console.error("BRAT - could not refresh installed themes", error);
+	}
+
+	updateBetaThemeLastUpdateChecksum(plugin, cssGithubRepository, checksumForString(themeCss), manifestInfo.name);
 
 	let msg = "";
 
 	if (newInstall) {
-		addBetaThemeToList(plugin, cssGithubRepository, themeCss);
+		addBetaThemeToList(plugin, cssGithubRepository, themeCss, manifestInfo.name);
 		msg = text.installed(manifestInfo.name, cssGithubRepository);
 		window.setTimeout(() => {
 			plugin.app.customCss.setTheme(manifestInfo.name);
@@ -163,6 +166,7 @@ export const themesCheckAndUpdates = async (
 			const themeFile = await grabPreferredThemeCssFile(plugin, t.repo);
 			const lastUpdateOnline = themeFile ? checksumForString(themeFile.css) : "0";
 			console.debug("BRAT: lastUpdateOnline", lastUpdateOnline);
+			// An upstream rename does not identify a legacy install. Record names only after writing the files.
 			if (lastUpdateOnline === t.lastUpdate) continue;
 			if (themeFile && !(await isThemeFileOldEnough(t.repo, themeFile.fileName, getMinimumReleaseAge(plugin, t.minimumReleaseAgeDays)))) {
 				waitingThemes.push(t.repo);

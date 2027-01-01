@@ -8,6 +8,13 @@ export interface DescriptionLine {
 	title?: string;
 }
 
+/** Names the installed version, or says why there is none */
+export function describeInstalledVersion(installed: InstalledVersion): string {
+	const text = getTranslations().settings.betaPluginList;
+	if (installed.state === "installed") return text.installedVersion(installed.version);
+	return installed.state === "missing" ? text.installedMissing : text.installedUnknown;
+}
+
 /**
  * Builds the description lines for a tracked plugin row
  *
@@ -33,12 +40,7 @@ export function describeTrackedPlugin(
 	}
 	const trackedText = trackedParts.filter(Boolean).join(" ");
 
-	const installedText =
-		installed.state === "installed"
-			? text.installedVersion(installed.version)
-			: installed.state === "missing"
-				? text.installedMissing
-				: text.installedUnknown;
+	const installedText = describeInstalledVersion(installed);
 
 	const mismatch =
 		installed.state === "installed" &&

@@ -161,6 +161,7 @@ function makePlugin(): BratPlugin {
 			secretStorage: { getSecret: () => "" },
 			setting: { close: () => {}, updatePluginSection: () => {} },
 			plugins: { manifests: {} },
+			customCss: { themes: {} },
 		},
 		betaPlugins: {
 			displayAddNewPluginModal: () => {},
@@ -287,6 +288,31 @@ test("snippet list shows each tracked snippet with a removal button", () => {
 	);
 	assert.equal(setting.buttons[0].destructiveCalls, 1);
 	assert.equal(setting.buttons[0].warningCalls, 0);
+});
+
+test("theme rows show the installed version, followed by the theme's own settings", () => {
+	const plugin = makePlugin();
+	plugin.app.customCss.themes = { Example: { version: "2.0.1" } } as unknown as typeof plugin.app.customCss.themes;
+	plugin.settings.themesList = [
+		{ repo: "owner/installed", lastUpdate: "1", themeName: "Example" },
+		{ repo: "owner/aged", lastUpdate: "1", themeName: "Example", minimumReleaseAgeDays: 3 },
+		{ repo: "owner/removed", lastUpdate: "1", themeName: "Removed" },
+		{ repo: "owner/older-entry", lastUpdate: "1" },
+	];
+	const items = listOn(definitionsFor(plugin), THEMES_PAGE).items ?? [];
+	const row = (name: string): string => {
+		const item = items.find((definition) => definition.name === name);
+		assert.ok(item?.render, `${name} must have a declarative renderer`);
+		const setting = new FakeSetting();
+		item.render(setting as unknown as Setting, {} as SettingGroup);
+		assert.equal(setting.desc, item.desc, "the row and its search text must agree");
+		return setting.desc;
+	};
+
+	assert.equal(row("owner/installed"), "Installed: 2.0.1");
+	assert.match(row("owner/aged"), /^Installed: 2\.0\.1 .*3/);
+	assert.equal(row("owner/removed"), "Installed: not found");
+	assert.equal(row("owner/older-entry"), "Installed: unknown");
 });
 
 test("legacy display exposes the same general toggles as declarative settings", async () => {

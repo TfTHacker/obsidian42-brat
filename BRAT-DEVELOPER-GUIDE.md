@@ -141,6 +141,7 @@ Use this list to manage repositories you added through the command **"add a beta
 
 Use this list to manage beta themes tracked by BRAT.
 
+- Each theme row shows the version Obsidian has installed, for example **Installed: 1.2.0**. The installed version reads **not found** when no installed copy matches, or **unknown** when BRAT does not know the theme's name yet or its manifest declares no version. BRAT learns the names of themes you added with an older version at their next update check.
 - Click the **pause** button next to a theme to stop its updates. You can still allow the check at startup or the update-all command.
 - Click the red **X** button next to a theme to remove it from BRAT tracking.
 

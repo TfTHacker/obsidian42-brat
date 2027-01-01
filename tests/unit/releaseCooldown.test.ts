@@ -152,7 +152,7 @@ function makeHarness(
 				},
 			},
 			secretStorage: { getSecret: () => "" },
-			customCss: { setTheme: () => {} },
+			customCss: { setTheme: () => {}, readThemes: async () => {} },
 			plugins: {
 				manifests: {},
 				getPluginFolder: () => ".obsidian/plugins",
