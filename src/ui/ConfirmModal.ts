@@ -42,8 +42,18 @@ class ConfirmModal extends Modal {
 
 	public override onOpen(): void {
 		void super.onOpen();
-		this.titleEl.setText(this.options.title);
-		this.contentEl.createEl("p", { text: this.options.message });
+		this.titleEl.empty();
+		if (typeof this.options.title === "string") {
+			this.titleEl.setText(this.options.title);
+		} else {
+			this.titleEl.appendChild(this.options.title);
+		}
+		const paragraph = this.contentEl.createEl("p");
+		if (typeof this.options.message === "string") {
+			paragraph.setText(this.options.message);
+		} else {
+			paragraph.appendChild(this.options.message);
+		}
 		const okButton = new ButtonComponent(this.contentEl);
 		okButton.setClass("ok-button");
 		okButton.setButtonText(this.options.okButtonText);

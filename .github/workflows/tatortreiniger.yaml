@@ -7,18 +7,25 @@ on:
   workflow_dispatch:
 
 # This workflow runs when a new release is published.
-# It deletes old pre-release versions, keeping maximum 10.
+# It deletes old pre-release versions, keeping the 5 newest.
 jobs:
   tatort-reinigen:
     runs-on: ubuntu-latest
     permissions:
-      contents: write # to be able to publish a GitHub release
+      contents: write
     steps:
-      - uses: sgpublic/delete-release-action@v1.2
-        with:
-          # Keep up to 5 pre-releases (plus the latest)
-          pre-release-drop: true
-          pre-release-keep-count: 5
-          draft-drop: false
+      - name: Delete old pre-releases (keep 5 newest)
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          KEEP_COUNT: "5"
+        run: |
+          gh api --paginate "repos/${REPO}/releases?per_page=100" \
+            --jq '.[] | select(.prerelease == true and .draft == false) | "\(.published_at // .created_at)\t\(.id)"' \
+            | sort -r \
+            | tail -n +"$((KEEP_COUNT + 1))" \
+            | cut -f2 \
+            | while read -r release_id; do
+                [ -z "$release_id" ] && continue
+                gh api -X DELETE "repos/${REPO}/releases/${release_id}"
+              done

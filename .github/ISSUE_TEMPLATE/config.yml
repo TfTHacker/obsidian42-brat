@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: BRAT user guide
+    url: https://tfthacker.com/BRAT
+    about: Setup and usage instructions.
+  - name: Discussions
+    url: https://github.com/TfTHacker/obsidian42-brat/discussions
+    about: Ask a question or float an idea before filing an issue.
