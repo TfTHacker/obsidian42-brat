@@ -104,6 +104,10 @@ export const DEFAULT_SETTINGS: Settings = {
 	allowIncompatiblePlugins: false,
 };
 
+export function isSameRepo(a: string, b: string): boolean {
+	return a.toLowerCase() === b.toLowerCase();
+}
+
 /**
  * Adds a plugin for beta testing to the data.json file of this  plugin
  *
@@ -122,15 +126,15 @@ export function addBetaPluginToList(
 	secretName = "",
 	pluginId?: string,
 ): void {
-	if (!plugin.settings.pluginList.contains(repositoryPath)) {
+	if (!plugin.settings.pluginList.some((r) => isSameRepo(r, repositoryPath))) {
 		plugin.settings.pluginList.unshift(repositoryPath);
 	}
 
 	// If it's an existing frozen version plugin, update it instead of checking for duplicates
-	const existingFrozenPlugin = plugin.settings.pluginSubListFrozenVersion.find((p) => p.repo === repositoryPath);
+	const existingFrozenPlugin = plugin.settings.pluginSubListFrozenVersion.find((p) => isSameRepo(p.repo, repositoryPath));
 	if (existingFrozenPlugin) {
 		Object.assign(existingFrozenPlugin, {
-			repo: repositoryPath,
+			repo: existingFrozenPlugin.repo,
 			version: specifyVersion,
 			token: undefined, // Don't store token in settings
 			tokenName: secretName || existingFrozenPlugin.tokenName,
@@ -164,7 +168,7 @@ export function addBetaPluginToList(
  *
  */
 export function existBetaPluginInList(plugin: BratPlugin, repositoryPath: string): boolean {
-	return plugin.settings.pluginList.contains(repositoryPath);
+	return plugin.settings.pluginList.some((r) => isSameRepo(r, repositoryPath));
 }
 
 /**
@@ -177,12 +181,18 @@ export function existBetaPluginInList(plugin: BratPlugin, repositoryPath: string
  *
  */
 export function addBetaThemeToList(plugin: BratPlugin, repositoryPath: string, themeCss: string, themeName?: string): void {
-	const newTheme: ThemeInforamtion = {
-		repo: repositoryPath,
-		lastUpdate: checksumForString(themeCss),
-	};
-	if (themeName) newTheme.themeName = themeName;
-	plugin.settings.themesList.unshift(newTheme);
+	const existing = plugin.settings.themesList.find((t) => isSameRepo(t.repo, repositoryPath));
+	if (existing) {
+		existing.lastUpdate = checksumForString(themeCss);
+		if (themeName) existing.themeName = themeName;
+	} else {
+		const newTheme: ThemeInforamtion = {
+			repo: repositoryPath,
+			lastUpdate: checksumForString(themeCss),
+		};
+		if (themeName) newTheme.themeName = themeName;
+		plugin.settings.themesList.unshift(newTheme);
+	}
 	void plugin.saveSettings();
 }
 
@@ -194,7 +204,7 @@ export function addBetaThemeToList(plugin: BratPlugin, repositoryPath: string, t
  *
  */
 export function existBetaThemeinInList(plugin: BratPlugin, repositoryPath: string): boolean {
-	const testIfThemExists = plugin.settings.themesList.find((t) => t.repo === repositoryPath);
+	const testIfThemExists = plugin.settings.themesList.find((t) => isSameRepo(t.repo, repositoryPath));
 	return !!testIfThemExists;
 }
 
@@ -204,7 +214,7 @@ export function existBetaThemeinInList(plugin: BratPlugin, repositoryPath: strin
  * @returns the channel, or undefined if the plugin follows the global setting
  */
 export function getPluginReleaseChannel(plugin: BratPlugin, repositoryPath: string): ReleaseChannel | undefined {
-	return plugin.settings.pluginSubListFrozenVersion.find((p) => p.repo === repositoryPath)?.releaseChannel;
+	return plugin.settings.pluginSubListFrozenVersion.find((p) => isSameRepo(p.repo, repositoryPath))?.releaseChannel;
 }
 
 /**
@@ -215,7 +225,7 @@ export function getPluginReleaseChannel(plugin: BratPlugin, repositoryPath: stri
  * @param releaseChannel - the channel, or undefined to follow the global setting
  */
 export function updatePluginReleaseChannel(plugin: BratPlugin, repositoryPath: string, releaseChannel: ReleaseChannel | undefined): void {
-	const trackedPlugin = plugin.settings.pluginSubListFrozenVersion.find((p) => p.repo === repositoryPath);
+	const trackedPlugin = plugin.settings.pluginSubListFrozenVersion.find((p) => isSameRepo(p.repo, repositoryPath));
 	if (trackedPlugin) {
 		if (trackedPlugin.releaseChannel !== releaseChannel) trackedPlugin.receivedBeta = undefined;
 		trackedPlugin.releaseChannel = releaseChannel;
@@ -231,7 +241,7 @@ export function updatePluginReleaseChannel(plugin: BratPlugin, repositoryPath: s
  * @param days - the number of days, or undefined to follow the global setting
  */
 export function updatePluginMinimumReleaseAge(plugin: BratPlugin, repositoryPath: string, days: number | undefined): void {
-	const trackedPlugin = plugin.settings.pluginSubListFrozenVersion.find((p) => p.repo === repositoryPath);
+	const trackedPlugin = plugin.settings.pluginSubListFrozenVersion.find((p) => isSameRepo(p.repo, repositoryPath));
 	if (trackedPlugin) {
 		trackedPlugin.minimumReleaseAgeDays = days;
 		void plugin.saveSettings();
@@ -247,7 +257,7 @@ export function updatePluginMinimumReleaseAge(plugin: BratPlugin, repositoryPath
  */
 export function updatePluginId(plugin: BratPlugin, repositoryPath: string, pluginId: string): void {
 	const versions = plugin.settings.pluginSubListFrozenVersion;
-	const trackedPlugin = versions.find((p) => p.repo === repositoryPath);
+	const trackedPlugin = versions.find((p) => isSameRepo(p.repo, repositoryPath));
 	if (trackedPlugin?.pluginId === pluginId) return;
 	// Plugins added by old BRAT versions can be missing here
 	if (trackedPlugin) trackedPlugin.pluginId = pluginId;
@@ -263,7 +273,7 @@ export function updatePluginId(plugin: BratPlugin, repositoryPath: string, plugi
  * @param tokenName - name of secret in SecretStorage for this repo (empty string to clear)
  */
 export function updatePluginTokenName(plugin: BratPlugin, repositoryPath: string, tokenName: string): void {
-	const existingFrozenPlugin = plugin.settings.pluginSubListFrozenVersion.find((p) => p.repo === repositoryPath);
+	const existingFrozenPlugin = plugin.settings.pluginSubListFrozenVersion.find((p) => isSameRepo(p.repo, repositoryPath));
 	if (existingFrozenPlugin) {
 		existingFrozenPlugin.tokenName = tokenName || undefined;
 		void plugin.saveSettings();
@@ -280,7 +290,7 @@ export function updatePluginTokenName(plugin: BratPlugin, repositoryPath: string
  *
  */
 export function updateBetaThemeLastUpdateChecksum(plugin: BratPlugin, repositoryPath: string, checksum: string, themeName?: string): void {
-	const themes = plugin.settings.themesList.filter((t) => t.repo === repositoryPath);
+	const themes = plugin.settings.themesList.filter((t) => isSameRepo(t.repo, repositoryPath));
 	if (themes.length > 0) {
 		for (const theme of themes) {
 			theme.lastUpdate = checksum;

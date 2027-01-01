@@ -9,6 +9,7 @@ import {
 	addBetaThemeToList,
 	DEFAULT_SETTINGS,
 	existBetaPluginInList,
+	existBetaThemeinInList,
 	updateBetaThemeLastUpdateChecksum,
 	updatePluginTokenName,
 	type Settings,
@@ -104,4 +105,21 @@ test("updateBetaThemeLastUpdateChecksum updates all matching entries", () => {
 		settings.themesList.map((t) => t.lastUpdate),
 		["99", "99", "3"],
 	);
+});
+
+test("repo identity helpers match case-insensitively and addBetaThemeToList deduplicates", () => {
+	const { plugin, settings } = makePlugin();
+	addBetaPluginToList(plugin, "Owner/Repo", "1.0.0", false, "tok");
+	addBetaPluginToList(plugin, "owner/repo", "2.0.0", false, "");
+	assert.deepEqual(settings.pluginList, ["Owner/Repo"]);
+	assert.equal(settings.pluginSubListFrozenVersion.length, 1);
+	assert.equal(settings.pluginSubListFrozenVersion[0].version, "2.0.0");
+	assert.equal(settings.pluginSubListFrozenVersion[0].tokenName, "tok");
+	assert.equal(existBetaPluginInList(plugin, "OWNER/REPO"), true);
+
+	addBetaThemeToList(plugin, "Theme/One", "body{}", "One");
+	addBetaThemeToList(plugin, "theme/one", "body{color:red}", "One");
+	assert.equal(settings.themesList.length, 1);
+	assert.equal(settings.themesList[0].lastUpdate, checksumForString("body{color:red}"));
+	assert.equal(existBetaThemeinInList(plugin, "THEME/ONE"), true);
 });

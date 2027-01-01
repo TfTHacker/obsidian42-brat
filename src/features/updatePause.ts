@@ -1,5 +1,5 @@
 import type BratPlugin from "../main";
-import type { PauseException, UpdatePause } from "../settings";
+import { isSameRepo, type PauseException, type UpdatePause } from "../settings";
 
 /** What a pause can let through. Themes have no single update and no update notices */
 export const PAUSE_EXCEPTIONS: Record<UpdatePause["type"], PauseException[]> = {
@@ -19,7 +19,7 @@ export const DEFAULT_PAUSE_EXCEPTIONS: Record<UpdatePause["type"], PauseExceptio
  * @returns the pause, or undefined if its updates are not paused
  */
 export const getUpdatePause = (plugin: BratPlugin, type: UpdatePause["type"], repo: string): UpdatePause | undefined =>
-	plugin.settings.pausedUpdates.find((pause) => pause.type === type && pause.repo === repo);
+	plugin.settings.pausedUpdates.find((pause) => pause.type === type && isSameRepo(pause.repo, repo));
 
 /** Whether something may happen for a plugin or theme, given its pause and the exceptions to it */
 export const isAllowedByPause = (plugin: BratPlugin, type: UpdatePause["type"], repo: string, action: PauseException): boolean =>
@@ -27,7 +27,7 @@ export const isAllowedByPause = (plugin: BratPlugin, type: UpdatePause["type"], 
 
 /** Ends a plugin's or theme's pause without saving, for callers that save the settings themselves */
 export const removeUpdatePause = (plugin: BratPlugin, type: UpdatePause["type"], repo: string): void => {
-	plugin.settings.pausedUpdates = plugin.settings.pausedUpdates.filter((pause) => pause.type !== type || pause.repo !== repo);
+	plugin.settings.pausedUpdates = plugin.settings.pausedUpdates.filter((pause) => pause.type !== type || !isSameRepo(pause.repo, repo));
 };
 
 /**
