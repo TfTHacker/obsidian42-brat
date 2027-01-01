@@ -9,6 +9,8 @@
  *   init    [--apply]      install whatever is missing (dry-run by default)
  *   upgrade [--apply]      bring managed files up to the shipped template version
  *   verify  [--e2e]        run the project's own harness
+ *   review  [--lint]       what the community directory's scanner would object to
+ *   record  <kind>         publish a spec, key-test mapping or verification record
  *   deploy  [--restore]    build + install into the sandbox vault + reload
  *
  * Flags: --root <dir>  --json  --with-ci  --force  --vault <name>
@@ -29,7 +31,7 @@ import { fileURLToPath } from "node:url";
 
 const SELF = fileURLToPath(import.meta.url);
 
-const HARNESS_VERSION = "1.7.0";
+const HARNESS_VERSION = "1.10.1";
 const SELF_DIR = path.dirname(fileURLToPath(import.meta.url));
 // Resolution order matters: a vendored copy at `<repo>/.odh/harness.mjs` finds
 // its templates at `.odh/templates`; the skill copy finds them one level up.
@@ -55,7 +57,10 @@ const WORKSPACES = path.resolve(process.env.ODH_WORKSPACE_ROOT || path.join(LOCA
 
 const argv = process.argv.slice(2);
 // Options that take a value; anything else starting with -- is a boolean flag.
-const VALUE_OPTIONS = new Set(["--root", "--seed", "--reset", "--vault-root"]);
+const VALUE_OPTIONS = new Set([
+	"--root", "--seed", "--reset", "--vault-root",
+	"--records", "--pr", "--issue", "--body-file", "--name", "--commit", "--attach",
+]);
 function parseArgs(args) {
 	const positionals = [];
 	const flags = [];
@@ -129,6 +134,7 @@ const TEMPLATES = [
 	{ id: "pr-gate", src: "scripts/check-pr-tests.mjs", dest: "scripts/check-pr-tests.mjs", mode: "managed", required: false },
 	{ id: "ci-workflow", src: ".github/workflows/pr-tests.yml", dest: ".github/workflows/pr-tests.yml", mode: "ci", required: false },
 	{ id: "contributing", src: "CONTRIBUTING.md", dest: "CONTRIBUTING.md", mode: "missing", required: false },
+	{ id: "work-records", src: "docs/README.md", dest: "docs/README.md", mode: "missing", required: false },
 	{ id: "agents-block", src: "AGENTS-testing.block.md", dest: "AGENTS.md", mode: "block", required: true },
 	{ id: "e2e-checks-example", src: "tests/e2e/checks/example.mjs", dest: "tests/e2e/checks/example.mjs", mode: "missing", required: false, examplesOnly: true },
 ];
@@ -154,6 +160,44 @@ async function installedVersion(entry) {
 	const head = text.split("\n").slice(0, 5).join("\n");
 	const match = head.match(HEADER_RE);
 	return { present: true, version: match ? Number(match[1]) : null, text };
+}
+
+// --- records ---------------------------------------------------------------
+// A change's durable record belongs where the change is discussed, not in the
+// working tree: an issue and a pull request already have a home for it, and a
+// dated file per spec accumulates in the diff instead. GitHub's artifact
+// preview makes that concrete - a Markdown document on the issue or pull
+// request, updating in place under the same name. Files are the fallback for a
+// repository with no tracker.
+
+const RECORD_KINDS = ["spec", "key-tests", "verification"];
+
+/** owner/repo and host from the origin remote, or null outside a repository. */
+async function originRemote() {
+	const out = spawnSync("git", ["remote", "get-url", "origin"], { cwd: ROOT, encoding: "utf8" });
+	if (out.status !== 0) return null;
+	const url = (out.stdout ?? "").trim();
+	const match = url.match(/^(?:git@|ssh:\/\/git@|https?:\/\/)([^/:]+)[/:]([^/]+)\/(.+)$/);
+	if (!match) return null;
+	return { host: match[1].toLowerCase(), owner: match[2], repo: match[3].replace(/\.git$/, "") };
+}
+
+/**
+ * artifacts = the host publishes Markdown documents on issues and pull requests
+ * tracker   = the record is an issue body or comment
+ * files     = no tracker, so `docs/` holds it
+ *
+ * Detection, not a question: `--records` overrides it for a repository whose
+ * tracker is switched off or whose records must survive the tracker.
+ */
+function recordsMode(remote) {
+	const forced = option("records");
+	if (forced !== null) {
+		if (!["artifacts", "tracker", "files"].includes(forced)) die(`--records takes artifacts, tracker or files (got "${forced}")`);
+		return forced;
+	}
+	if (!remote) return "files";
+	return remote.host === "github.com" ? "artifacts" : "tracker";
 }
 
 // --- repo detection -------------------------------------------------------
@@ -193,6 +237,22 @@ async function detectBuild(pkg) {
 				break;
 			}
 		}
+		// Rollup names the destination differently: `output.file` for one bundle,
+		// `output.dir` for a directory. Without this a rollup repository that
+		// builds into the root is recorded as building into build/.
+		if (artifactDir === "build") {
+			for (const config of ["rollup.config.mjs", "rollup.config.js", "rollup.config.ts"]) {
+				const text = await readText(abs(config));
+				if (!text) continue;
+				const file = text.match(/file:\s*["'`]([^"'`${}]+)["'`]/);
+				const dir = text.match(/dir:\s*["'`]([^"'`${}]+)["'`]/);
+				const target = file ? path.dirname(file[1]) || "." : dir ? dir[1] : null;
+				if (target) {
+					artifactDir = target;
+					break;
+				}
+			}
+		}
 	}
 	return { script, artifactDir };
 }
@@ -228,6 +288,8 @@ async function detect() {
 
 	const harnessPresent = pieces.some((piece) => piece.present);
 	const outdated = pieces.filter((piece) => piece.outdated);
+	const remote = await originRemote();
+	const records = recordsMode(remote);
 
 	return {
 		root: ROOT,
@@ -259,6 +321,8 @@ async function detect() {
 			e2eChecks: e2eChecks.filter((file) => file.endsWith(".mjs")).length,
 			hasExampleHarnessTest: unitTestFiles.includes("harness.test.ts"),
 		},
+		remote,
+		records,
 		config: state,
 		pieces,
 	};
@@ -323,13 +387,18 @@ async function audit(detected) {
 function buildConfig(detected, overrides = {}) {
 	return {
 		harnessVersion: HARNESS_VERSION,
+		records: detected.records,
 		plugin: {
 			id: detected.plugin?.id ?? null,
 			name: detected.plugin?.name ?? null,
 		},
 		build: {
-			script: detected.build.script ?? "build",
-			artifactDir: detected.build.artifactDir,
+			// The configured values win over detection. Detection reads a clean
+			// checkout badly: with no main.js on disk it falls back to "build",
+			// which would overwrite a repository that builds into ".". An upgrade
+			// refreshes the harness, not the repository's decisions.
+			script: detected.config?.build?.script ?? detected.build.script ?? "build",
+			artifactDir: detected.config?.build?.artifactDir ?? detected.build.artifactDir,
 		},
 		unit: {
 			dir: "tests/unit",
@@ -378,6 +447,13 @@ async function plan(detected, { examples = false } = {}) {
 		if (entry.examplesOnly && !examples) continue;
 		const meta = detected.pieces.find((piece) => piece.id === entry.id);
 		const tpl = await templateInfo(entry);
+
+		// The docs/ layout is for a repository with no tracker. Do not install
+		// it beside an issue tracker: the record belongs with the discussion.
+		if (entry.id === "work-records" && detected.records !== "files") {
+			if (!meta.present) notes.push(`${entry.dest}: not installed (records live on the tracker: ${detected.records})`);
+			continue;
+		}
 
 		if (entry.mode === "ci" && !hasCiDir && !WITH_CI) {
 			notes.push(`${entry.dest}: skipped (no .github/workflows; pass --with-ci to create it)`);
@@ -437,6 +513,8 @@ async function plan(detected, { examples = false } = {}) {
 	const hasE2eRunner = detected.pieces.find((piece) => piece.id === "e2e-runner").present || actions.some((a) => a.dest === "tests/e2e/run-obsidian-cli.mjs");
 	if (hasE2eRunner && !scripts["test:e2e"]) wanted["test:e2e"] = "node tests/e2e/run-obsidian-cli.mjs";
 	wanted["harness:audit"] = "node scripts/odh.mjs audit";
+	wanted["harness:review"] = "node scripts/odh.mjs review";
+	wanted["harness:record"] = "node scripts/odh.mjs record";
 	wanted["harness:upgrade"] = "node scripts/odh.mjs upgrade --apply";
 	for (const [key, value] of Object.entries(wanted)) {
 		if (scripts[key] === value) continue;
@@ -495,6 +573,67 @@ async function writeWithBackup(dest, content) {
 	return true;
 }
 
+/**
+ * Add one entry to the "scripts" object, keeping the file byte-identical
+ * elsewhere. Returns null when the object cannot be located unambiguously - a
+ * regex over a single-line object happily swallows its closing brace, which is
+ * how adding a script once deleted the one before it.
+ */
+function insertScriptLine(raw, key, value) {
+	const keyAt = raw.search(/"scripts"\s*:/);
+	if (keyAt < 0) return null;
+	const open = raw.indexOf("{", raw.indexOf(":", keyAt));
+	if (open < 0) return null;
+	let depth = 0;
+	let inString = false;
+	let close = -1;
+	for (let i = open; i < raw.length; i++) {
+		const char = raw[i];
+		if (inString) {
+			if (char === "\\") i++;
+			else if (char === '"') inString = false;
+			continue;
+		}
+		if (char === '"') inString = true;
+		else if (char === "{") depth++;
+		else if (char === "}") {
+			depth--;
+			if (depth === 0) {
+				close = i;
+				break;
+			}
+		}
+	}
+	if (close < 0) return null;
+
+	const body = raw.slice(open + 1, close);
+	const lineStart = raw.lastIndexOf("\n", keyAt);
+	const objectIndent = lineStart >= 0 ? raw.slice(lineStart + 1, keyAt).match(/^[ \t]*/)[0] : "";
+	const closingIndent = raw.slice(raw.lastIndexOf("\n", close) + 1, close).match(/^[ \t]*/)?.[0] ?? `${objectIndent}  `;
+	const entryIndent = body.match(/\n([ \t]+)"/)?.[1] ?? `${closingIndent}  `;
+	const entry = `${JSON.stringify(key)}: ${JSON.stringify(value)}`;
+
+	const trimmed = body.replace(/\s+$/, "");
+	const lines = trimmed.split("\n");
+	if (lines.length <= 1) {
+		// Single line: expand it rather than appending a run of entries.
+		const existing = trimmed.trim().replace(/,$/, "");
+		const rebuilt = `${existing ? `\n${entryIndent}${existing},` : ""}\n${entryIndent}${entry}\n${closingIndent}`;
+		const next = raw.slice(0, open + 1) + rebuilt + raw.slice(close);
+		return JSON.parse(next) ? next : null;
+	}
+	const head = lines.slice(0, -1).join("\n");
+	const last = lines[lines.length - 1].replace(/,\s*$/, "");
+	const rebuilt = `${head}\n${last},\n${entryIndent}${entry}\n${closingIndent}`;
+	const next = raw.slice(0, open + 1) + rebuilt + raw.slice(close);
+	try {
+		JSON.parse(next);
+	} catch {
+		return null;
+	}
+	return next;
+}
+
 async function applyAction(action) {
 	switch (action.kind) {
 		case "create":
@@ -537,11 +676,21 @@ async function applyAction(action) {
 		}
 		case "json-script": {
 			const target = abs(action.dest);
-			const raw = (await readText(target)) ?? "{}";
+			const raw = (await readText(target)) ?? "{}\n";
 			const data = JSON.parse(raw);
 			data.scripts = data.scripts ?? {};
 			if (data.scripts[action.key] && data.scripts[action.key] !== action.value) return `skipped ${action.dest} (${action.key} differs)`;
-			data.scripts[action.key] = action.value;
+
+			// Insert one line instead of re-serialising. A JSON round trip
+			// rewrites the whole file - indentation, key order, blank lines - so
+			// a one-line addition arrives as a hundred-line diff.
+			const inserted = insertScriptLine(raw, action.key, action.value);
+			if (inserted !== null) {
+				await writeWithBackup(action.dest, inserted);
+				return `json-script ${action.dest}#${action.key}`;
+			}
+			// A shape the scanner does not understand: fall back to a parse and
+			// rewrite with the file's own indentation.
 			const indent = raw.includes('\n\t"') ? "\t" : "  ";
 			await writeWithBackup(action.dest, `${JSON.stringify(data, null, indent)}\n`);
 			return `json-script ${action.dest}#${action.key}`;
@@ -578,18 +727,23 @@ async function localMode() {
 	if (!id) throw new Error("manifest.json has no id");
 	const ws = path.join(WORKSPACES, id);
 
-	const copy = async (from, to) => {
-		await mkdir(path.dirname(path.join(ws, to)), { recursive: true });
-		await copyFile(path.join(TPL_DIR, from), path.join(ws, to));
+	const copy = async (from, to, { once = false } = {}) => {
+		const target = path.join(ws, to);
+		// Files the developer owns are written once. A second `local` run
+		// refreshes the managed scripts, but never a mock or an example check
+		// the developer has extended.
+		if (once && (await exists(target))) return;
+		await mkdir(path.dirname(target), { recursive: true });
+		await copyFile(path.join(TPL_DIR, from), target);
 	};
 
 	await copy("scripts/run-unit-tests.mjs", "scripts/run-unit-tests.mjs");
 	await copy("scripts/odh.mjs", "scripts/odh.mjs");
 	await copy("scripts/odh-vault.mjs", "scripts/odh-vault.mjs");
 	await copy("scripts/check-pr-tests.mjs", "scripts/check-pr-tests.mjs");
-	await copy("tests/mocks/obsidian.ts", "tests/mocks/obsidian.ts");
+	await copy("tests/mocks/obsidian.ts", "tests/mocks/obsidian.ts", { once: true });
 	await copy("tests/e2e/run-obsidian-cli.mjs", "tests/e2e/run-obsidian-cli.mjs");
-	await copy("tests/e2e/checks/example.mjs", "tests/e2e/checks/example.mjs");
+	await copy("tests/e2e/checks/example.mjs", "tests/e2e/checks/example.mjs", { once: true });
 
 	await mkdir(path.join(ws, "tests", "unit"), { recursive: true });
 	// A first green that does not depend on the plugin's own code: it proves the
@@ -724,6 +878,475 @@ async function runVerify(withE2e) {
 	return outcomes;
 }
 
+// --- store review ---------------------------------------------------------
+
+/**
+ * What the community directory scans, expressed as checks a repo can run.
+ *
+ * The directory runs an ESLint configuration built on eslint-plugin-obsidianmd
+ * plus release-level checks (build verification, artifact attestation,
+ * vulnerable dependencies) and publishes the result as a Scorecard. This does
+ * not reproduce the scanner: it checks the parts a repository owns — versions,
+ * configuration, manifest wording, attestation, hygiene — and hands the rest to
+ * the project's own lint.
+ *
+ * Levels: fail exits 1, warn does not. A missing floor is a fail because the
+ * scanner is already stricter than an old plugin reports; wording is a fail
+ * because the submission bot rejects it.
+ */
+const REVIEW_FLOOR = "0.6.0";
+const DEPRECATED_PACKAGES = ["builtin-modules"];
+
+function parseVersion(text) {
+	const match = String(text ?? "").match(/(\d+)\.(\d+)\.(\d+)/);
+	return match ? [Number(match[1]), Number(match[2]), Number(match[3])] : null;
+}
+
+function versionAtLeast(have, want) {
+	const a = parseVersion(have);
+	const b = parseVersion(want);
+	if (!a || !b) return false;
+	for (let i = 0; i < 3; i += 1) {
+		if (a[i] !== b[i]) return a[i] > b[i];
+	}
+	return true;
+}
+
+async function readJsonIfPresent(rel) {
+	const file = abs(rel);
+	if (!(await exists(file))) return null;
+	return JSON.parse(await readFile(file, "utf8"));
+}
+
+async function review() {
+	const checks = [];
+	const add = (id, level, detail, fix) => checks.push({ id, level, detail, fix });
+
+	const pkg = (await readJsonIfPresent("package.json")) ?? {};
+	const manifest = (await readJsonIfPresent("manifest.json")) ?? {};
+	const config = (await readJsonIfPresent(".obsidian-dev-harness.json")) ?? {};
+	const floor = config.review?.eslintFloor ?? REVIEW_FLOOR;
+
+	// 1. The lint plugin the directory grades with.
+	const declared = pkg.devDependencies?.["eslint-plugin-obsidianmd"] ?? pkg.dependencies?.["eslint-plugin-obsidianmd"];
+	if (!declared) {
+		add("eslint-plugin", "fail", "eslint-plugin-obsidianmd is not a dependency", "npm i -D eslint-plugin-obsidianmd");
+	} else if (!versionAtLeast(declared, floor)) {
+		add("eslint-plugin", "fail", `declared ${declared}, directory runs ${floor}+`, `npm i -D eslint-plugin-obsidianmd@^${floor}`);
+	} else {
+		add("eslint-plugin", "pass", `declared ${declared}`);
+	}
+
+	const installedPath = abs("node_modules/eslint-plugin-obsidianmd/package.json");
+	if (await exists(installedPath)) {
+		const installed = JSON.parse(await readFile(installedPath, "utf8")).version;
+		if (!versionAtLeast(installed, floor)) {
+			add("eslint-installed", "warn", `installed ${installed}, directory runs ${floor}+`, "npm install");
+		} else {
+			add("eslint-installed", "pass", `installed ${installed}`);
+		}
+	} else {
+		add("eslint-installed", "warn", "dependencies not installed", "npm ci");
+	}
+
+	// 2. The config that makes those rules run.
+	const configFiles = (await readdir(ROOT)).filter((name) => /^eslint\.config\.(mjs|mts|cjs|cts|js|ts)$/.test(name));
+	if (configFiles.length === 0) {
+		add("eslint-config", "fail", "no flat ESLint config at the repo root", "add eslint.config.mjs (see references/store-review.md)");
+	} else {
+		const text = await readFile(abs(configFiles[0]), "utf8");
+		if (!/obsidianmd\.configs\.recommended/.test(text)) {
+			add("eslint-config", "fail", `${configFiles[0]} does not spread obsidianmd.configs.recommended`, "add the recommended config");
+		} else if (!/projectService/.test(text)) {
+			add("eslint-config", "warn", `${configFiles[0]} has no parserOptions.projectService; type-aware rules report nothing`, "add parserOptions.projectService");
+		} else {
+			add("eslint-config", "pass", `${configFiles[0]} uses the recommended config with type information`);
+		}
+		// The harness writes .mjs into .odh/, and the recommended config lints
+		// .mjs: without an ignore, `eslint .` dies on a file that is not the
+		// plugin's.
+		if (!/\.odh/.test(text)) {
+			add("eslint-ignores-odh", "fail", `${configFiles[0]} does not ignore .odh/, so eslint . fails on harness templates`, 'add ".odh" to globalIgnores');
+		} else {
+			add("eslint-ignores-odh", "pass", ".odh/ ignored");
+		}
+	}
+
+	// 3. The lint command the checks need to actually run. A repo may chain
+	// scripts (`lint` → `lint:biome && lint:eslint`), so any lint script that
+	// invokes eslint at the root counts.
+	const lintScripts = Object.entries(pkg.scripts ?? {}).filter(([name]) => /^lint/.test(name));
+	const rootLint = lintScripts.find(([, cmd]) => /\beslint \./.test(cmd));
+	if (lintScripts.length === 0) {
+		add("lint-script", "warn", "no lint script", 'add "lint": "eslint ."');
+	} else if (!rootLint) {
+		add("lint-script", "warn", `no lint script runs eslint at the root: ${lintScripts.map(([n]) => n).join(", ")}`, 'run "eslint ." so manifest.json and LICENSE are linted too');
+	} else {
+		add("lint-script", "pass", `${rootLint[0]}: ${rootLint[1]}`);
+	}
+
+	// 4. Manifest wording: the submission bot rejects these.
+	const description = String(manifest.description ?? "");
+	if (!description) {
+		add("manifest-description", "fail", "manifest.json has no description", "add one, 250 characters or fewer, ending in a period");
+	} else {
+		const problems = [];
+		if (!description.trim().endsWith(".")) problems.push("does not end with a period");
+		if (description.length > 250) problems.push(`${description.length} characters, limit 250`);
+		if (/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u.test(description)) problems.push("contains an emoji");
+		if (problems.length > 0) add("manifest-description", "fail", problems.join("; "), "rewrite the description");
+		else add("manifest-description", "pass", `${description.length} characters, ends with a period`);
+	}
+
+	const name = String(manifest.name ?? "");
+	if (name && /^[^a-z]+$/.test(name) && /[A-Z]/.test(name)) {
+		add("manifest-name", "warn", `"${name}" is all capitals`, "the directory warns about names in all caps");
+	} else if (name) {
+		add("manifest-name", "pass", name);
+	}
+
+	if (!parseVersion(manifest.minAppVersion)) {
+		add("manifest-minapp", "fail", "minAppVersion is missing or malformed", "set the oldest Obsidian the plugin supports");
+	} else {
+		add("manifest-minapp", "pass", `minAppVersion ${manifest.minAppVersion}`);
+	}
+
+	// 5. Release mechanics: attestation is what the Review tab reports as passed.
+	const workflowDir = abs(".github/workflows");
+	const workflows = (await exists(workflowDir)) ? (await readdir(workflowDir)).filter((f) => /\.ya?ml$/.test(f)) : [];
+	let attestation = null;
+	for (const file of workflows) {
+		const text = await readFile(path.join(workflowDir, file), "utf8");
+		if (/actions\/attest|attest-build-provenance/.test(text)) {
+			attestation = { file, main: /main\.js/.test(text) };
+			break;
+		}
+	}
+	if (!attestation) {
+		add("attestation", "warn", "no GitHub artifact attestation in any workflow", "actions/attest-build-provenance for main.js and styles.css");
+	} else if (!attestation.main) {
+		add("attestation", "warn", `${attestation.file} attests some assets but does not name main.js`, "include main.js in the attestation subject path");
+	} else {
+		add("attestation", "pass", `${attestation.file} attests the release assets`);
+	}
+
+	const trackedMain = spawnSync("git", ["ls-files", "--error-unmatch", "main.js"], { cwd: ROOT, encoding: "utf8" });
+	if (trackedMain.status === 0) {
+		add("build-output", "fail", "main.js is committed", "git rm --cached main.js and add it to .gitignore");
+	} else {
+		add("build-output", "pass", "main.js is not committed");
+	}
+
+	// 6. Hygiene the Health score reads.
+	for (const [id, file] of [["readme", "README.md"], ["license", "LICENSE"], ["contributing", "CONTRIBUTING.md"]]) {
+		const present = await exists(abs(file));
+		if (present) add(id, "pass", `${file} present`);
+		else add(id, id === "contributing" ? "warn" : "fail", `${file} missing`, `add ${file}`);
+	}
+
+	// 7. Dependencies the directory flags.
+	const allDeps = { ...pkg.dependencies, ...pkg.devDependencies };
+	const deprecated = DEPRECATED_PACKAGES.filter((name) => allDeps[name]);
+	if (deprecated.length > 0) {
+		add("deprecated-packages", "warn", deprecated.join(", "), "replace with Node.js built-ins");
+	} else {
+		add("deprecated-packages", "pass", "no flagged packages");
+	}
+
+	// 8. Optional: the project's own lint, which is where deprecated Obsidian
+	// APIs show up. Slow, so it runs only when asked.
+	if (flag("lint")) {
+		const run = spawnSync("npx", ["eslint", ".", "--format", "json"], {
+			cwd: ROOT,
+			encoding: "utf8",
+			maxBuffer: 64 * 1024 * 1024,
+			timeout: 300_000,
+		});
+		let parsed = null;
+		try {
+			parsed = JSON.parse(run.stdout || "[]");
+		} catch {
+			parsed = null;
+		}
+		if (!parsed) {
+			const tail = `${run.stdout ?? ""}${run.stderr ?? ""}`.trim().split("\n").slice(-4).join(" ");
+			add("eslint-run", "fail", `eslint did not complete: ${tail}`, "fix the config so lint runs");
+		} else {
+			const errors = parsed.reduce((sum, file) => sum + file.errorCount, 0);
+			const warnings = parsed.reduce((sum, file) => sum + file.warningCount, 0);
+			const byRule = new Map();
+			for (const file of parsed) {
+				for (const message of file.messages) {
+					const key = message.ruleId ?? "unlabelled";
+					byRule.set(key, (byRule.get(key) ?? 0) + 1);
+				}
+			}
+			const worst = [...byRule.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([rule, n]) => `${rule} ×${n}`);
+			const detail = `${errors} error(s), ${warnings} warning(s)${worst.length ? ` — ${worst.join(", ")}` : ""}`;
+			add("eslint-run", errors > 0 ? "fail" : warnings > 0 ? "warn" : "pass", detail, errors > 0 ? "npm run lint" : "");
+		}
+	}
+
+	const failed = checks.filter((c) => c.level === "fail");
+	const warned = checks.filter((c) => c.level === "warn");
+	const report = { root: ROOT, checks, ok: failed.length === 0, failed: failed.map((c) => c.id), warned: warned.map((c) => c.id) };
+
+	if (AS_JSON) {
+		console.log(JSON.stringify(report, null, 2));
+	} else {
+		print(`store review — ${ROOT}`);
+		print(`floor: eslint-plugin-obsidianmd ${floor}${flag("lint") ? "" : " (pass --lint to run eslint)"}`);
+		print("");
+		for (const entry of checks) {
+			print(`  ${entry.level === "pass" ? "ok  " : entry.level === "fail" ? "FAIL" : "warn"} ${entry.id.padEnd(22)} ${entry.detail}`);
+			if (entry.level !== "pass" && entry.fix) print(`       ${" ".repeat(22)} ${entry.fix}`);
+		}
+		print("");
+		print(report.ok ? `${checks.length - warned.length} check(s) pass${warned.length ? `, ${warned.length} warning(s)` : ""}` : `${failed.length} blocking issue(s): ${failed.map((c) => c.id).join(", ")}`);
+	}
+	return report.ok ? 0 : 1;
+}
+
+// --- record ---------------------------------------------------------------
+
+function gh(args) {
+	return spawnSync("gh", args, { cwd: ROOT, encoding: "utf8" });
+}
+
+/**
+ * Which artifact routes this gh can actually take.
+ *
+ * Pull request artifacts are a separate extension (`gh extension list`).
+ * Issue artifacts ship in gh core from 2.108 as a preview command, so the
+ * extension list can never answer for them - probe the command itself. Probed
+ * once per run: three spawns per record() would be waste, and a preview can
+ * change between runs but not inside one.
+ */
+let capabilityCache;
+function recordCapabilities() {
+	if (capabilityCache) return capabilityCache;
+	const ext = gh(["extension", "list"]);
+	const pr = ext.status === 0 && /gh-pr-artifact/.test(ext.stdout ?? "");
+	const issue = gh(["issue", "artifact", "--help"]).status === 0;
+	capabilityCache = { pr, issue };
+	return capabilityCache;
+}
+
+/** Issue artifacts carry no commit: read the list to find the record by name. */
+function listIssueArtifacts(target) {
+	const out = gh(["issue", "artifact", "list", String(target), "--json", "number,name"]);
+	if (out.status !== 0) return null;
+	try {
+		const parsedList = JSON.parse(out.stdout ?? "[]");
+		return Array.isArray(parsedList) ? parsedList : null;
+	} catch {
+		return null;
+	}
+}
+
+/** A full commit OID is what the artifact API accepts; expand a short one. */
+function fullCommit(short) {
+	if (!short) return null;
+	if (/^[0-9a-f]{40}$|^[0-9a-f]{64}$/.test(short)) return short;
+	const out = spawnSync("git", ["rev-parse", short], { cwd: ROOT, encoding: "utf8" });
+	if (out.status !== 0) die(`cannot resolve "${short}" to a commit in this repository`);
+	const oid = (out.stdout ?? "").trim();
+	if (!/^[0-9a-f]{40}$|^[0-9a-f]{64}$/.test(oid)) die(`git rev-parse returned "${oid}", which is not a full commit OID`);
+	return oid;
+}
+
+function currentPullRequest() {
+	const out = gh(["pr", "view", "--json", "number,url"]);
+	if (out.status !== 0) return null;
+	try {
+		const data = JSON.parse(out.stdout ?? "{}");
+		return data.url ?? (data.number ? String(data.number) : null);
+	} catch {
+		return null;
+	}
+}
+
+/**
+ * Find this harness's own record comment for a name: the first comment whose
+ * body starts with the marker. Returning the id is what lets `record` edit a
+ * spec in place instead of posting a second, competing copy.
+ */
+function findRecordComment(repoSlug, number, marker) {
+	const listing = gh(["api", `repos/${repoSlug}/issues/${number}/comments`, "--paginate"]);
+	if (listing.status !== 0) return null;
+	let comments;
+	try {
+		comments = JSON.parse(listing.stdout ?? "[]");
+	} catch {
+		return null;
+	}
+	if (!Array.isArray(comments)) return null;
+	const match = comments.find((entry) => typeof entry?.body === "string" && entry.body.startsWith(marker));
+	return match ? String(match.id) : null;
+}
+
+/**
+ * Publish one record. An artifact replaces itself when republished under the
+ * same name, which is why the spec keeps one object across both gates instead
+ * of accumulating dated files.
+ *
+ * Where no artifact route exists - another host, an old gh, a missing
+ * extension - the record goes up as a comment, and the comment is edited in
+ * place on the next run. Say which happened; never imply an artifact was
+ * published when it was not.
+ */
+async function record() {
+	const kind = parsed.positionals[1];
+	if (!kind || !RECORD_KINDS.includes(kind)) {
+		die(`usage: harness record ${RECORD_KINDS.join("|")} --body-file <file> [--pr <url|number> | --issue <number>] [--commit <oid>] [--attach <file>[,<file>]] [--dry-run]`);
+	}
+	const bodyFile = option("body-file");
+	if (!bodyFile) die("--body-file <file> is required (the Markdown you want to publish)");
+	if (!(await exists(path.resolve(ROOT, bodyFile)))) die(`no such file: ${bodyFile}`);
+
+	const issueOption = option("issue");
+	const prOption = option("pr");
+	const target = prOption ?? issueOption ?? currentPullRequest();
+	if (!target) die("no pull request found for this branch - pass --pr <url|number> or --issue <number>");
+
+	const name = option("name") ?? kind;
+	const commit = fullCommit(option("commit"));
+	const attachments = (option("attach") ?? "").split(",").map((entry) => entry.trim()).filter(Boolean);
+	const onIssue = Boolean(issueOption) && !prOption;
+	const capabilities = recordCapabilities();
+
+	// Issue artifacts have an edit history, not a commit pin. Dropping --commit
+	// silently would let the caller believe the record names a commit.
+	if (onIssue && commit) die("issue artifacts are not pinned to a commit - omit --commit for --issue");
+
+	const artifactPath = onIssue ? capabilities.issue : capabilities.pr;
+	const attachArgs = attachments.flatMap((file) => ["--attach", file]);
+
+	let plan;
+	if (artifactPath && onIssue) {
+		// Issue artifacts are edited by number, not by name, so the existing
+		// record is found through the list before deciding create or edit.
+		const listed = listIssueArtifacts(target);
+		const existing = listed?.find((entry) => entry?.name === name);
+		plan = existing
+			? {
+					mode: "issue-artifact",
+					updates: true,
+					argv: ["issue", "artifact", "edit", String(target), String(existing.number), "--body-file", bodyFile, ...attachArgs],
+				}
+			: {
+					mode: "issue-artifact",
+					updates: false,
+					argv: ["issue", "artifact", "create", String(target), "--name", name, "--body-file", bodyFile, ...attachArgs],
+				};
+	} else if (artifactPath) {
+		plan = {
+			mode: "artifact",
+			argv: [
+				"pr-artifact", "publish", String(target),
+				"--name", name,
+				"--body-file", bodyFile,
+				...(commit ? ["--commit", commit] : []),
+				...attachArgs,
+			],
+		};
+	} else {
+		plan = {
+			mode: "comment",
+			argv: [
+				onIssue ? "issue" : "pr", "comment", String(target),
+				"--body-file", bodyFile,
+			],
+		};
+	}
+
+	// A record is one document per name, not a diary. On the comment route the
+	// harness marks its own comment and edits it in place, so a second run of
+	// `record spec` replaces the spec instead of stacking a second copy.
+	const marker = `<!-- odh-record ${name} -->`;
+	const commentNumber = String(target).match(/(\d+)\/?$/)?.[1];
+	const repoSlug = gh(["repo", "view", "--json", "nameWithOwner", "-q", ".nameWithOwner"]).stdout?.trim() ?? "";
+	const previousComment = plan.mode === "comment" && commentNumber && repoSlug ? findRecordComment(repoSlug, commentNumber, marker) : null;
+
+	if (plan.mode === "comment") {
+		// Compose the marked body once, so create and update publish byte-identical text.
+		const markedBody = path.join(os.tmpdir(), `odh-record-${name.replace(/[^\w.-]/g, "-")}.md`);
+		await writeFile(markedBody, `${marker}\n${await readFile(path.resolve(ROOT, bodyFile), "utf8")}`);
+		plan.argv = previousComment
+			? ["api", "--method", "PATCH", `repos/${repoSlug}/issues/comments/${previousComment}`, "-F", `body=@${markedBody}`]
+			: [(onIssue ? "issue" : "pr"), "comment", String(target), "--body-file", markedBody];
+		plan.updates = Boolean(previousComment);
+	}
+
+	if (flag("dry-run")) {
+		const payload = { kind, name, target, mode: plan.mode, updated: Boolean(plan.updates), command: `gh ${plan.argv.join(" ")}`, commit, attachments };
+		if (AS_JSON) console.log(JSON.stringify(payload, null, 2));
+		else {
+			const what = plan.updates ? " (updating the existing record)" : "";
+			print(`would publish "${name}" as a ${plan.mode}${what}\n  gh ${plan.argv.join(" ")}`);
+		}
+		return 0;
+	}
+
+	const run = gh(plan.argv);
+	if (run.status !== 0) {
+		const detail = (run.stderr ?? "").trim() || (run.stdout ?? "").trim() || `gh exited ${run.status}`;
+		process.stderr.write(`harness: publishing "${name}" failed: ${detail}\n`);
+		return 1;
+	}
+
+	// Verify by reading back: a zero exit is not evidence the record exists.
+	if (plan.mode === "artifact") {
+		const listed = gh(["pr-artifact", "list", String(target)]);
+		const confirmed = listed.status === 0 && new RegExp(`(^|\\s)${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(\\s|$)`).test(listed.stdout ?? "");
+		if (!confirmed) {
+			process.stderr.write(`harness: gh reported success but "${name}" is not in the pull request's artifact list\n`);
+			return 1;
+		}
+	} else if (plan.mode === "issue-artifact") {
+		// Names are not unique on an issue, so one name means one artifact. Two
+		// would mean the update path created a rival copy of the record.
+		const after = listIssueArtifacts(target);
+		const copies = (after ?? []).filter((entry) => entry?.name === name).length;
+		if (copies === 0) {
+			process.stderr.write(`harness: gh reported success but "${name}" is not in the issue's artifact list\n`);
+			return 1;
+		}
+		if (copies > 1) {
+			process.stderr.write(`harness: the issue holds ${copies} artifacts named "${name}"\n`);
+			return 1;
+		}
+	} else if (repoSlug && commentNumber) {
+		// One marked comment per name. Two would mean the update path posted a
+		// second copy instead of editing the first.
+		const listing = gh(["api", `repos/${repoSlug}/issues/${commentNumber}/comments`, "--paginate"]);
+		let copies = 0;
+		try {
+			const comments = JSON.parse(listing.stdout ?? "[]");
+			copies = Array.isArray(comments) ? comments.filter((entry) => typeof entry?.body === "string" && entry.body.startsWith(marker)).length : 0;
+		} catch {
+			copies = 1; // unreadable listing is not proof of a duplicate
+		}
+		if (copies > 1) {
+			process.stderr.write(`harness: the record comment was duplicated (${copies} copies of "${name}")\n`);
+			return 1;
+		}
+	}
+
+	const verb = plan.updates ? "updated" : "published";
+	const where =
+		plan.mode === "artifact"
+			? `artifact "${name}" on ${target}`
+			: plan.mode === "issue-artifact"
+				? `artifact "${name}" on issue ${target}`
+				: onIssue
+					? `comment on ${target} (this gh cannot publish issue artifacts - gh 2.108 or later can)`
+					: `comment on ${target} (no artifact tab available - install github/gh-pr-artifact to publish an artifact)`;
+	if (AS_JSON) console.log(JSON.stringify({ kind, name, target, mode: plan.mode, updated: Boolean(plan.updates), verified: true }, null, 2));
+	else print(`${verb} ${kind} as ${where}`);
+	return 0;
+}
+
 // --- main -----------------------------------------------------------------
 
 const detected = await detect();
@@ -739,6 +1362,14 @@ switch (command) {
 		if (AS_JSON) console.log(JSON.stringify(report, null, 2));
 		else renderAudit(report);
 		process.exitCode = report.ok ? 0 : 1;
+		break;
+	}
+	case "review": {
+		process.exitCode = await review();
+		break;
+	}
+	case "record": {
+		process.exitCode = await record();
 		break;
 	}
 	case "init":
@@ -794,8 +1425,12 @@ switch (command) {
 			for (const file of await readdir(backup)) {
 				await copyFile(path.join(backup, file), path.join(pluginDir, file));
 			}
-			spawnSync(obsidian, [`vault=${vault}`, "plugin:reload", `id=${pluginId}`], { encoding: "utf8" });
+			const reload = spawnSync(obsidian, [`vault=${vault}`, "plugin:reload", `id=${pluginId}`], { encoding: "utf8" });
 			print(`restored ${backup} → ${pluginDir}`);
+			if (reload.status !== 0) {
+				process.stderr.write(`deploy: restore copied the backup but plugin:reload failed (exit ${reload.status}); the running plugin still holds the previous build.\n`);
+				process.exitCode = 1;
+			}
 			break;
 		}
 
@@ -815,11 +1450,27 @@ switch (command) {
 			print(`  ${file} → ${path.join(pluginDir, file)}`);
 		}
 		const enabled = spawnSync(obsidian, [`vault=${vault}`, "plugins:enabled", "filter=community", "versions"], { encoding: "utf8" });
-		if (!new RegExp(`^${pluginId}\\t`, "m").test(enabled.stdout ?? "")) {
-			spawnSync(obsidian, [`vault=${vault}`, "plugin:enable", `id=${pluginId}`, "filter=community"], { encoding: "utf8" });
+		if (!new RegExp(`^${pluginId}\	`, "m").test(enabled.stdout ?? "")) {
+			const enable = spawnSync(obsidian, [`vault=${vault}`, "plugin:enable", `id=${pluginId}`, "filter=community"], { encoding: "utf8" });
+			if (enable.status !== 0) {
+				process.stderr.write(
+					`deploy: could not enable ${pluginId} (exit ${enable.status}). The files are already in ${pluginDir}; nothing was rolled back.\n${(enable.stderr ?? "").trim()}\n`,
+				);
+				process.exitCode = 1;
+			}
 		}
 		const reload = spawnSync(obsidian, [`vault=${vault}`, "plugin:reload", `id=${pluginId}`], { encoding: "utf8" });
-		print((reload.stdout ?? "").trim() || "reloaded");
+		if (reload.status !== 0) {
+			// A failed reload is the one failure a developer would otherwise
+			// miss: the copy succeeded, so the next test run exercises the old
+			// bundle in memory and reports on code that is no longer on disk.
+			process.stderr.write(
+				`deploy: plugin:reload failed (exit ${reload.status}). The files are already in ${pluginDir}; nothing was rolled back, and the running plugin still holds the previous build.\n${(reload.stderr ?? "").trim()}\n`,
+			);
+			process.exitCode = 1;
+		} else {
+			print((reload.stdout ?? "").trim() || "reloaded");
+		}
 		const errors = spawnSync(obsidian, [`vault=${vault}`, "dev:errors"], { encoding: "utf8" });
 		print((errors.stdout ?? "").trim());
 		break;

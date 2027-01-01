@@ -118,7 +118,7 @@ If you want to provide read-only access to a private repository (e.g. for privat
 
 The BRAT settings page includes lists for tracked beta plugins, themes and CSS snippets.
 
-### Beta plugin list
+### Plugins
 
 Use this list to manage repositories you added through the command **"add a beta plugin for testing"**.
 
@@ -137,7 +137,7 @@ Use this list to manage repositories you added through the command **"add a beta
 - In the sidebar of Obsidian's settings, a small β marks the plugins BRAT tracks. Plugins added with an older BRAT version get the mark at their next update check, or when you install a version again if they are pinned to one.
 - BRAT remembers the plugin id each repository installs. If a later release uses another id, BRAT does not update the plugin and tells you. To install it anyway, use the **edit** button and confirm the new id.
 
-### Beta theme list
+### Themes
 
 Use this list to manage beta themes tracked by BRAT.
 

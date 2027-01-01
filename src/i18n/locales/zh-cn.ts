@@ -84,7 +84,7 @@ export const zhCn = {
 			validate: "验证",
 		},
 		betaPluginList: {
-			heading: "Beta 插件",
+			heading: "插件",
 			filterPlaceholder: "筛选插件",
 			emptyState: "尚未添加测试插件。",
 			description: {
@@ -114,7 +114,7 @@ export const zhCn = {
 			copyPluginIdentifier: "复制插件标识符",
 		},
 		betaThemeList: {
-			heading: "Beta 主题",
+			heading: "主题",
 			addBetaTheme: "添加 Beta 主题",
 			filterPlaceholder: "筛选主题",
 			emptyState: "尚未添加测试主题。",

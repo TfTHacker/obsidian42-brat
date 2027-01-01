@@ -82,7 +82,7 @@ export const en = {
 			validate: "Validate",
 		},
 		betaPluginList: {
-			heading: "Beta plugins",
+			heading: "Plugins",
 			filterPlaceholder: "Filter plugins",
 			emptyState: "No beta plugins added yet.",
 			description: {
@@ -113,7 +113,7 @@ export const en = {
 			copyPluginIdentifier: "Copy plugin identifier",
 		},
 		betaThemeList: {
-			heading: "Beta themes",
+			heading: "Themes",
 			addBetaTheme: "Add beta theme",
 			filterPlaceholder: "Filter themes",
 			emptyState: "No beta themes added yet.",

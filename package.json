@@ -17,7 +17,9 @@
     "test:unit": "node scripts/run-unit-tests.mjs",
     "test:e2e": "node tests/e2e/run-obsidian-cli.mjs",
     "harness:audit": "node scripts/odh.mjs audit",
-    "harness:upgrade": "node scripts/odh.mjs upgrade --apply"
+    "harness:upgrade": "node scripts/odh.mjs upgrade --apply",
+    "harness:review": "node scripts/odh.mjs review",
+    "harness:record": "node scripts/odh.mjs record"
   },
   "author": "TfT Hacker",
   "license": "MIT",

@@ -84,7 +84,7 @@ export const ja = {
 			validate: "検証",
 		},
 		betaPluginList: {
-			heading: "Beta プラグイン",
+			heading: "プラグイン",
 			filterPlaceholder: "プラグインを絞り込み",
 			emptyState: "ベータプラグインはまだ追加されていません。",
 			description: {
@@ -117,7 +117,7 @@ export const ja = {
 			copyPluginIdentifier: "プラグイン識別子をコピー",
 		},
 		betaThemeList: {
-			heading: "Beta テーマ",
+			heading: "テーマ",
 			addBetaTheme: "Beta テーマを追加",
 			filterPlaceholder: "テーマを絞り込み",
 			emptyState: "ベータテーマはまだ追加されていません。",
