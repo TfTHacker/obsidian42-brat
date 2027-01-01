@@ -12,12 +12,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           fetch-depth: 0
 
       - name: Setup Node
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: "24"
           cache: npm
@@ -27,13 +27,11 @@ jobs:
         env:
           HUSKY: 0
 
-      - name: Ensure the harness is installed
-        # .odh/ holds the harness CLI. A fresh clone, a branch switch, or a repo
-        # that ignores the directory leaves the scripts without the tool they
-        # call, so fetch it before the gate needs it.
+      - name: Check vendored harness exists
         run: |
           if [ ! -f .odh/harness.mjs ]; then
-            curl -fsSL https://raw.githubusercontent.com/johannrichard/obsidian-dev-harness/main/install.sh | bash -s -- init --apply
+            echo "::error::Missing vendored .odh/harness.mjs. Refusing to execute an unpinned remote installer in PR CI."
+            exit 1
           fi
 
       - name: Run unit tests
@@ -42,6 +40,7 @@ jobs:
       - name: Check code changes include tests
         env:
           PR_LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+          BASE_REF: ${{ github.base_ref }}
         run: |
-          git fetch origin "${{ github.base_ref }}"
-          node scripts/check-pr-tests.mjs "origin/${{ github.base_ref }}"
+          git fetch origin "$BASE_REF"
+          node scripts/check-pr-tests.mjs "origin/$BASE_REF"
