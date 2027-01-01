@@ -215,6 +215,15 @@ export const validateGitHubToken = async (personalAccessToken: string, repositor
 			return tokenInfo;
 		}
 
+		if (repository && error.status === 404) {
+			tokenInfo.error = {
+				type: TokenErrorType.UNKNOWN,
+				message: "Repository not found or token lacks access.",
+				details: {},
+			};
+			return tokenInfo;
+		}
+
 		tokenInfo.validToken = error.status === 404; // Token is valid if we get a 404
 		return tokenInfo;
 	}

@@ -317,6 +317,23 @@ test("validateGitHubToken rejects invalid prefixes and formats without requestin
 	assert.equal(requests, 0);
 });
 
+test("validateGitHubToken rejects a 404 when validating a specific repository", async (t) => {
+	t.mock.method(console, "error", () => {});
+	__resetRequestUrl();
+	__registerRequestUrlHandler(
+		() => true,
+		() => {
+			throw gitHubFailure(404, {
+				"x-oauth-scopes": "repo",
+			});
+		},
+	);
+
+	const info = await validateGitHubToken(VALID_TOKEN, "owner/private-repo");
+	assert.equal(info.validToken, false);
+	assert.notEqual(info.error.type, TokenErrorType.NONE);
+});
+
 test("validateGitHubToken propagates GHRateLimitError", async (t) => {
 	t.mock.method(console, "error", () => {});
 	__resetRequestUrl();
