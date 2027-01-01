@@ -873,15 +873,13 @@ export default class BetaPlugins {
 					if ((e as ErrnoType).errno === -4058 || (e as ErrnoType).errno === -2) {
 						// file does not exist, try installing the plugin (seeIfUpdatedOnly must
 						// be false here so the plugin is actually installed, not just checked)
-						await this.addPlugin({
+						return await this.addPlugin({
 							repositoryPath,
 							seeIfUpdatedOnly: false,
 							specifyVersion,
 							enableAfterInstall,
 							secretName,
 						});
-						// even though failed, return true since install will be attempted
-						return true;
 					}
 					// Any other read error (permissions, unexpected adapter error, or a mobile
 					// adapter error with no errno): bail out instead of falling through to

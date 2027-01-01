@@ -440,6 +440,13 @@ test("addPlugin overwrites a non-BRAT id collision after confirmation and logs t
 	assert.ok(h.logs.some((entry) => entry.includes("User confirmed overwrite")));
 });
 
+test("addPlugin update returns false when the recursive install on missing manifest fails", async () => {
+	mockRelease({ omitMain: true });
+	const h = makeHarness({ tracked: true });
+	assert.equal(await h.bp.addPlugin({ repositoryPath: REPO, updatePluginFiles: true }), false);
+	assert.deepEqual(h.writes, []);
+});
+
 test("addPlugin returns false and writes nothing when main.js is absent", async () => {
 	mockRelease({ omitMain: true });
 	const h = makeHarness();
