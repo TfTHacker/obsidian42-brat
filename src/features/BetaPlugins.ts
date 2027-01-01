@@ -382,7 +382,9 @@ export default class BetaPlugins {
 		// if we have version specified, we always want to get the remote manifest file.
 		const reallyGetManifestOrNot = getManifest || specifyVersion !== "";
 
-		console.debug({ reallyGetManifestOrNot, version: release.tag_name });
+		if (this.plugin.settings.debuggingMode) {
+			console.debug({ reallyGetManifestOrNot, version: release.tag_name });
+		}
 
 		return {
 			mainJs: await grabReleaseFileFromRepository(release, "main.js", this.plugin.settings.debuggingMode, isPrivate, token),
@@ -678,7 +680,7 @@ export default class BetaPlugins {
 					publishedBefore,
 				);
 
-				console.debug("rFiles", rFiles);
+				if (this.plugin.settings.debuggingMode) console.debug("rFiles", rFiles);
 				// if beta, use that manifest, or if there is no manifest in release, use the primaryManifest
 				if (usingBetaManifest || stableOnly || publishedBefore || rFiles.manifest === "")
 					rFiles.manifest = JSON.stringify(primaryManifest, null, 4);
