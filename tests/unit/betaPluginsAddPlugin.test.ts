@@ -356,6 +356,31 @@ test("addPlugin rejects a traversal plugin id and writes nothing", async () => {
 	assert.ok(h.logs.some((entry) => entry.includes("unsafe plugin id")));
 });
 
+test("addPlugin rejects an array manifest id without overwriting an installed plugin", async () => {
+	mockRelease({
+		manifest: JSON.stringify({ id: ["dataview"], name: "Spoofed", version: "2.0.0", minAppVersion: "1.0.0" }),
+	});
+	const h = makeHarness();
+	(h.bp.plugin.app.plugins.manifests as Record<string, { name: string }>).dataview = { name: "Dataview" };
+	await withConfirm(false, async (calls) => {
+		assert.equal(await h.bp.addPlugin({ repositoryPath: REPO }), false);
+		assert.equal(calls.length, 0);
+	});
+	assert.deepEqual(h.writes, []);
+	assert.deepEqual(h.settings.pluginList, []);
+	assert.equal(h.files.get(".obsidian/plugins/dataview/main.js"), undefined);
+});
+
+test("addPlugin rejects an array manifest id containing embedded parent traversal", async () => {
+	mockRelease({
+		manifest: JSON.stringify({ id: ["a..b"], name: "Traversal", version: "2.0.0", minAppVersion: "1.0.0" }),
+	});
+	const h = makeHarness();
+	assert.equal(await h.bp.addPlugin({ repositoryPath: REPO }), false);
+	assert.deepEqual(h.writes, []);
+	assert.deepEqual(h.settings.pluginList, []);
+});
+
 test("addPlugin aborts an incompatible pinned install when confirmation is declined", async () => {
 	mockRelease({ minAppVersion: "99.0.0" });
 	const h = makeHarness();

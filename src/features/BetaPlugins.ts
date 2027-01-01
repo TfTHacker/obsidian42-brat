@@ -251,12 +251,12 @@ export default class BetaPlugins {
 
 			// Parse the returned file and verify that the mainfest has some key elements, like ID and version
 			const manifestJson = JSON.parse(rawManifest) as PluginManifest;
-			if (!("id" in manifestJson)) {
+			if (!("id" in manifestJson) || typeof manifestJson.id !== "string") {
 				// this is a plugin with a manifest json, try to see if there is a beta version
 				if (reportIssues)
 					toastMessage(
 						this.plugin,
-						`${repositoryPath}\nThe plugin id attribute for the release is missing from the manifest file`,
+						`${repositoryPath}\nThe plugin id attribute for the release is missing or invalid in the manifest file`,
 						noticeTimeout,
 					);
 				return null;

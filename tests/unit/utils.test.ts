@@ -35,6 +35,15 @@ test("isSafeVaultFolderName rejects traversal and separators", () => {
 	assert.equal(isSafeVaultFolderName("héllo"), false);
 });
 
+test("isSafeVaultFolderName rejects non-string values", () => {
+	assert.equal(isSafeVaultFolderName(["dataview"] as unknown as string), false);
+	assert.equal(isSafeVaultFolderName(["a..b"] as unknown as string), false);
+	assert.equal(isSafeVaultFolderName({ toString: () => "dataview" } as unknown as string), false);
+	assert.equal(isSafeVaultFolderName(123 as unknown as string), false);
+	assert.equal(isSafeVaultFolderName(null as unknown as string), false);
+	assert.equal(isSafeVaultFolderName(undefined as unknown as string), false);
+});
+
 test("isNonBratPluginIdCollision", () => {
 	assert.equal(
 		isNonBratPluginIdCollision({

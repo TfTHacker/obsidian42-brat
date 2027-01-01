@@ -32,7 +32,7 @@ export function isNonBratPluginIdCollision({
  * separators or `..` segments.
  */
 export function isSafeVaultFolderName(name: string): boolean {
-	if (!name || name.length > 100) return false;
+	if (typeof name !== "string" || !name || name.length > 100) return false;
 	// Allow only letters, numbers, spaces, dot, underscore and hyphen. This
 	// excludes "/" and "\", so no path separators can slip through.
 	if (!/^[A-Za-z0-9 ._-]+$/.test(name)) return false;
