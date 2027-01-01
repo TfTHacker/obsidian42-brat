@@ -102,10 +102,12 @@ export default class PluginCommands {
 				const gfs = new GenericFuzzySuggester(this.plugin);
 				gfs.setSuggesterData(pluginList);
 				gfs.display((results) => {
-					const msg = `Reinstalling ${results.info as string}`;
+					const repo = results.info as string;
+					const frozen = this.plugin.settings.pluginSubListFrozenVersion.find((f) => f.repo === repo);
+					const msg = `Reinstalling ${repo}`;
 					toastMessage(this.plugin, `\n${msg}`, 3);
 					void this.plugin.log(msg, true);
-					void this.plugin.betaPlugins.updatePlugin(results.info as string, false, false, true);
+					void this.plugin.betaPlugins.updatePlugin(repo, false, false, true, frozen?.tokenName);
 				});
 			},
 		},
