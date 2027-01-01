@@ -9,6 +9,8 @@ import {
 import {
 	checksumForString,
 	fetchReleaseVersions,
+	grabCommmunityPluginList,
+	grabCommmunityThemesList,
 	grabReleaseFromRepository,
 	scrubRepositoryUrl,
 	TokenErrorType,
@@ -331,6 +333,20 @@ test("validateGitHubToken rejects a valid prefix with invalid format", async () 
 	const info = await validateGitHubToken("ghp_short");
 	assert.equal(info.validToken, false);
 	assert.equal(info.error.type, TokenErrorType.INVALID_FORMAT);
+});
+
+test("grabCommmunityPluginList and grabCommmunityThemesList reject non-200 or non-array responses", async () => {
+	__resetRequestUrl();
+	__registerRequestUrlHandler(
+		(url: string) => url.includes("community-plugins.json"),
+		() => __makeResponse(500, [{ id: "bad", name: "Bad", author: "a", description: "d", repo: "o/r" }]),
+	);
+	__registerRequestUrlHandler(
+		(url: string) => url.includes("community-css-themes.json"),
+		() => __makeResponse(200, { error: "not an array" }),
+	);
+	assert.equal(await grabCommmunityPluginList(false), null);
+	assert.equal(await grabCommmunityThemesList(false), null);
 });
 
 test("checksumForString sums character codes deterministically", () => {

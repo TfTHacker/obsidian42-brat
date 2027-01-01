@@ -375,7 +375,7 @@ export const grabCommmunityPluginList = async (debugLogging = true): Promise<Com
 		const response: RequestUrlResponse = await requestUrl({
 			url: pluginListUrl,
 		});
-		return response.status === 404 ? null : (response.json as CommunityPlugin[]);
+		return response.status === 200 && Array.isArray(response.json) ? (response.json as CommunityPlugin[]) : null;
 	} catch (error) {
 		if (debugLogging) console.error("error in grabCommmunityPluginList", error);
 		return null;
@@ -392,7 +392,7 @@ export const grabCommmunityThemesList = async (debugLogging = true): Promise<Com
 	const themesUrl = "https://raw.githubusercontent.com/obsidianmd/obsidian-releases/HEAD/community-css-themes.json";
 	try {
 		const response: RequestUrlResponse = await requestUrl({ url: themesUrl });
-		return response.status === 404 ? null : (response.json as CommunityTheme[]);
+		return response.status === 200 && Array.isArray(response.json) ? (response.json as CommunityTheme[]) : null;
 	} catch (error) {
 		if (debugLogging) console.error("error in grabCommmunityThemesList", error);
 		return null;
