@@ -1,3 +1,6 @@
+import { mkdir, rm, writeFile } from "node:fs/promises";
+import path from "node:path";
+
 /**
  * BRAT's e2e assertions, ported from the hand-written sandbox runner.
  *
@@ -337,6 +340,42 @@ export const checks = [
 			if (data.pluginList.includes("brat-e2e/filter-target")) ctx.fail("removed plugin persisted in pluginList");
 			if (data.pluginSubListFrozenVersion.some((v) => v.repo === "brat-e2e/filter-target")) {
 				ctx.fail("removed plugin persisted in frozen version list");
+			}
+		},
+	},
+	{
+		name: "theme rows show the installed version from Obsidian",
+		async run(ctx) {
+			const vaultRoot = path.resolve(ctx.vaultPluginDir, "..", "..", "..");
+			const themeDir = path.join(vaultRoot, ".obsidian", "themes", "Brat E2E Theme");
+			const repo = "brat-e2e/installed-theme";
+			try {
+				await mkdir(themeDir, { recursive: true });
+				await writeFile(path.join(themeDir, "theme.css"), "/* e2e theme */\n");
+				await writeFile(path.join(themeDir, "manifest.json"), JSON.stringify({ name: "Brat E2E Theme", version: "1.2.3" }, null, 2));
+				ctx.evalJs(
+					`(async function(){ var p=app.plugins.getPlugin('${ctx.pluginId}'); await app.customCss.readThemes(); p.settings.themesList=p.settings.themesList.filter(function(t){return t.repo!=='${repo}';}); p.settings.themesList.unshift({repo:'${repo}',lastUpdate:'e2e',themeName:'Brat E2E Theme'}); p.settings.updateThemesAtStartup=false; await p.saveSettings(); return 'seeded'; })()`,
+				);
+				await reload(ctx);
+				await activateSettings(ctx);
+				let info = null;
+				for (let i = 0; i < 12; i++) {
+					info = ctx.evalJson(
+						`(function(){ var c=app.setting.activeTab.containerEl; var item=Array.from(c.querySelectorAll('.brat-theme-item')).find(function(el){return (el.innerText||'').indexOf('${repo}')>=0;}); return JSON.stringify({found:!!item,text:item?item.innerText:''}); })()`,
+					);
+					if (info.found) break;
+					ctx.evalJs(
+						`(function(){ var entries=Array.from(document.querySelectorAll('.mod-navigable')); var entry=entries.find(function(el){return (el.innerText||'').toLowerCase().indexOf('themes')>=0;}); if(!entry) return 'missing'; var target=entry.querySelector('.setting-item-name')||entry; target.click(); return 'clicked'; })()`,
+					);
+					await ctx.sleep(250);
+				}
+				if (!info || !info.found) ctx.fail("seeded theme row not found");
+				if (!info.text.includes("Installed: 1.2.3")) ctx.fail(`theme installed version missing: ${info.text}`);
+			} finally {
+				ctx.evalJs(
+					`(async function(){ var p=app.plugins.getPlugin('${ctx.pluginId}'); p.settings.themesList=p.settings.themesList.filter(function(t){return t.repo!=='${repo}';}); await p.saveSettings(); return 'cleaned'; })()`,
+				);
+				await rm(themeDir, { recursive: true, force: true });
 			}
 		},
 	},
